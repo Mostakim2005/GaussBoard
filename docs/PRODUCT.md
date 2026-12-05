@@ -87,6 +87,7 @@ Centralized hardware-differentiated hold-gesture coordinator with dual dwell tim
 * `docs/modules/documents-and-knowledge.md` — document import and page picking, knowledge interop and graph view, LAN handoff sync, and Pentagram/RAG Manager interoperability.
 
 ## 4. Planned Features & App-Merge Wishlist
+*(Detailed implementation queue, paused-feature constraints, and verification gates live in [implementation-plan.md](modules/implementation-plan.md).)*
 
 ### Live Collaboration Seam
 Future live co-editing built on the existing operation log without changing the editor model.

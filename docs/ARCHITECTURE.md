@@ -234,5 +234,6 @@ Take any dropped document to a converted PDF, a page choice, and independently a
 Discover a peer, pair with a one-time code, transfer a sealed board, and require an explicit accept before it is stored.
 * **Plain-English Walkthrough:** Both devices open a discovery socket; the sender picks a peer and a pairing code is shown on the receiver. Keys are X25519 and the board is sealed with AES-256-GCM. The receiver previews the transfer and must choose Keep both or Replace, after which the boards folder is written through the normal atomic save path.
 
-## 5. Recipes: How to Add New Things Safely
-Step-by-step recipes for a new canvas tool, a new STEM engine or optional library, a new locale, and a new cross-app bridge live in `docs/modules/extension-recipes.md`.
+## 5. Recipes & Productizable Interop Standard
+* **Extension Recipes:** Step-by-step recipes for a new canvas tool, STEM engine/SharedLibrary, locale, or cross-app bridge live in `docs/modules/extension-recipes.md`.
+* **Ecosystem Contracts:** `@contract :: pentagram-interop`, `@contract :: discovery-and-security`, `@contract :: topology-and-ports` (`@pc-manager/contracts/pentagram-interop.md`, `@pc-manager/initiatives/pentagram-rag-completion.md`).

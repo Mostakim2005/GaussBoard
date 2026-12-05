@@ -14,6 +14,7 @@
 - **Runtime / Stack:** Node.js v20+ (CI pins Node 22), vanilla ES6 modules, Electron ^43.4.1, HTML5 Canvas 2D with zero frontend frameworks (`window.board` contract across Electron + PWA).
 - **Target OS / Output:** Windows x64 portable `.exe` + NSIS installer (`dist/`), macOS dmg/zip, Linux AppImage/deb, Android APK (`android/`).
 - **Shared Libraries & Local Ports:** Optional heavy engines resolve from `%LOCALAPPDATA%\SharedLibraries` via `src/vendor/libraries.json`; ecosystem peers from `%USERPROFILE%\.local\share\ecosystem-registry.json` (`Obsidian Agent Manager :27125`, `RAG Manager :27130`, `DeepTutor :8001`, `AnkiConnect :8765`); LAN handoff uses UDP `53319` discovery & TCP `53318` transfer.
+- **Integrates With:** `RAG Manager` (`:27130`), `Obsidian Agent Manager` (`:27125`), `Mermaid Manager`, `DeepTutor` (`:8001`), `AnkiConnect` (`:8765`), `Anki Pentagram Bridge` (`:8766`), `@contract :: pentagram-interop` (`@pc-manager/contracts/pentagram-interop.md`, `@pc-manager/initiatives/pentagram-rag-completion.md`)
 
 ## 3. Verification & Build Commands
 *(Mirrored in `.github/workflows/ci.yml` and `smoke.yml`.)*
@@ -30,7 +31,7 @@
 - `src/js/core/` — engine modules; `src/js/ui/` — dialogs/panels/HUD; `src/js/platform/` — desktop/web/android adapters; `src/js/importers/` — PDF/PPTX readers; `src/vendor/`, `src/locales/`.
 - `sync/` — offline LAN handoff (`protocol`, `node`, `firewall`, `desktop`).
 - `scripts/` — smoke runner, i18n parity/extraction, web build, `validate-repo.py`, `report-ci-failure.py`.
-- `docs/` — Plain Markdown suite (`PRODUCT.md`, `ARCHITECTURE.md`, `DECISIONS_AND_TRAPS.md`, `modules/`).
+- `docs/` — Plain Markdown suite (`PRODUCT.md`, `ARCHITECTURE.md`, `DECISIONS_AND_TRAPS.md`, `modules/implementation-plan.md`, `modules/ee-and-stem-engines.md`, `modules/drafting-and-ink-tools.md`, `modules/documents-and-knowledge.md`, `modules/rendering-and-gestures.md`, `modules/extension-recipes.md`, `modules/decision-history.md`, `releases/ANDROID_READINESS.md`).
 - `preview/` — on-demand HTML visual previews (never inside `docs/`).
 - `android/` — Kotlin + Jetpack Compose shell.
 
