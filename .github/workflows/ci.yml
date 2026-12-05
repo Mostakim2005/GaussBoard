@@ -1,0 +1,127 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Prepare CI log directory
+        shell: bash
+        run: mkdir -p .ci-logs
+
+      - name: 1. Install dependencies
+        shell: bash
+        run: |
+          set -eo pipefail
+          echo "FAILED" > .ci-logs/01-install.status
+          npm ci 2>&1 | tee .ci-logs/01-install.log
+          echo "PASSED" > .ci-logs/01-install.status
+
+      - name: 2. I18n Parity (Format & Lint gate, 7 locales)
+        shell: bash
+        run: |
+          set -eo pipefail
+          echo "FAILED" > .ci-logs/02-format-lint.status
+          node scripts/i18n-check.js 2>&1 | tee .ci-logs/02-format-lint.log
+          echo "PASSED" > .ci-logs/02-format-lint.status
+
+      - name: 3. Static Type Check (not applicable)
+        shell: bash
+        run: |
+          set -eo pipefail
+          echo "FAILED" > .ci-logs/03-typecheck.status
+          echo "[SKIP] No TypeScript or pyright step - this project is plain JavaScript." 2>&1 | tee .ci-logs/03-typecheck.log
+          echo "PASSED" > .ci-logs/03-typecheck.status
+
+      - name: 4. Unit, Security & Android Adapter Tests
+        shell: bash
+        run: |
+          set -eo pipefail
+          echo "FAILED" > .ci-logs/04-unit-tests.status
+          node --test test/*.test.mjs test/path-security.test.cjs test/storage-location.test.js test/android-*.test.js 2>&1 | tee .ci-logs/04-unit-tests.log
+          echo "PASSED" > .ci-logs/04-unit-tests.status
+
+      - name: 5. Integration Tests (Sync & Tablet Layout)
+        shell: bash
+        run: |
+          set -eo pipefail
+          echo "FAILED" > .ci-logs/05-integration-tests.status
+          npm run test:sync 2>&1 | tee .ci-logs/05-integration-tests.log
+          npm run test:tablet 2>&1 | tee -a .ci-logs/05-integration-tests.log
+          echo "PASSED" > .ci-logs/05-integration-tests.status
+
+      - name: 6. Web PWA Build & Tests
+        shell: bash
+        run: |
+          set -eo pipefail
+          echo "FAILED" > .ci-logs/06-e2e-ui-tests.status
+          npm run test:web 2>&1 | tee .ci-logs/06-e2e-ui-tests.log
+          echo "PASSED" > .ci-logs/06-e2e-ui-tests.status
+
+      - name: 7. Security & Dependency Scan
+        shell: bash
+        run: |
+          set -eo pipefail
+          echo "FAILED" > .ci-logs/07-security-scan.status
+          npm audit --omit=dev --audit-level=high 2>&1 | tee .ci-logs/07-security-scan.log
+          echo "PASSED" > .ci-logs/07-security-scan.status
+
+      - name: 8. Active Feature Smoke & Build
+        shell: bash
+        run: |
+          set -eo pipefail
+          echo "FAILED" > .ci-logs/08-build-smoke.status
+          npm run smoke:new 2>&1 | tee .ci-logs/08-build-smoke.log
+          npm run build:web 2>&1 | tee -a .ci-logs/08-build-smoke.log
+          echo "PASSED" > .ci-logs/08-build-smoke.status
+
+      - name: 9. Structure, UTF-8 & Hygiene Checks
+        shell: bash
+        run: |
+          set -eo pipefail
+          echo "FAILED" > .ci-logs/09-structure-docs.status
+          PYTHON_BIN=$(command -v python3 || command -v python)
+          "$PYTHON_BIN" scripts/validate-repo.py 2>&1 | tee .ci-logs/09-structure-docs.log
+          echo "PASSED" > .ci-logs/09-structure-docs.status
+
+      - name: Generate patch-ready CI failure report
+        if: failure()
+        shell: bash
+        run: |
+          PYTHON_BIN=$(command -v python3 || command -v python)
+          "$PYTHON_BIN" scripts/report-ci-failure.py --mode github
+
+      - name: Upload patch-ready CI failure report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-failure-report
+          path: .ci-report/*.md
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14

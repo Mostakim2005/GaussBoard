@@ -174,6 +174,7 @@ For comprehensive engineering specifications, consult the project documentation 
 * [`docs/PRODUCT.md`](docs/PRODUCT.md) — Source of truth for product intent and feature catalog.
 * [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Subsystem mechanics, Mermaid diagrams, and extension recipes.
 * [`docs/DECISIONS_AND_TRAPS.md`](docs/DECISIONS_AND_TRAPS.md) — Architectural pivot history, design decisions, and invariant traps.
+* [`docs/modules/`](docs/modules) — Deep dives per domain: drafting and ink tools, EE and STEM engines, documents and knowledge, rendering and gestures, decision history, and extension recipes.
 
 ---
 

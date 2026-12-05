@@ -1,298 +1,237 @@
-﻿# System Architecture (`docs/ARCHITECTURE.md`)
-> **1-Line Summary:** Plain-English visual map of how GaussBoard 6.12.0 works, why we chose each tool, and step-by-step recipes for adding new features.
+# System Architecture & Visual Flows (`ARCHITECTURE.md`)
+> Single living visual map of how GaussBoard works, why each tool was chosen, the canonical implementation code anchors, and safe extension recipes. *(Build and test commands live in root `AGENTS.md`.)*
 
 ## 1. High-Level Visual System Map
+* **Plain-English Overview:** Pointer, audio, and file input all funnel into one engine core. The store records every change as a sequenced operation, the surface renders that state to a Canvas 2D stack, and the Electron main process or the browser adapter persists boards to disk. Sync, export, and ecosystem bridges all read the same store, so no feature needs its own data path.
+
 ```mermaid
 flowchart TB
-    User[User: Pen, Mouse, Touch, Audio] --> Surface[Surface: Canvas 2D Draw Loop]
-    Surface --> Render[Render: Every Object Type + Backgrounds]
-    Surface --> Camera[Camera: Pan and Zoom Transform]
-    Tools[Tools: Pointer State Machine] --> Surface
-    Tools --> Hit[Hit: Marquee, Lasso, Eraser Sweeps]
-    Tools --> Ink[Ink: Point Capture, Bezier Fitting]
-    Ink --> Store[(Store: Document Model + Op Log)]
-    Store -->|add/del/set/order/doc| Surface
-    Store --> Checkpoint[Checkpoint + applyRemote Seam]
-    Checkpoint --> LAN[LAN Sync: Pair, Seal, Send]
-    Checkpoint --> Export[Export: PNG, SVG, PDF, WebM]
-    Surface --> Replay[Replay: Timestamped Overlay Pass]
-    Audio[Audio Recorder: p.t Timestamps] --> Replay
-    Surface --> Study[Study Tape + Covers]
-    Import[Importers: PDF, PPTX, OOXML, mammoth] --> Store
-    ElectronMain[Electron Main: Window, IPC, Conversion, Storage] --> Store
-    Store --> Boards[(Boards Folder: boards/*.json + assets/)]
-    PWA[PWA: Service Worker + Web Adapter] --> Store
-```
+    classDef entryNode fill:#1d4ed8,stroke:#1e3a8a,color:#ffffff
+    classDef coreNode fill:#0f766e,stroke:#115e59,color:#ffffff
+    classDef storeNode fill:#15803d,stroke:#14532d,color:#ffffff
+    classDef guardNode fill:#b91c1c,stroke:#7f1d1d,color:#ffffff
 
-### [SUBSYSTEM: Dual-Runtime-Platform] | Aliases: Electron, PWA, web build, desktop app, window.board API
-> **1-Line Summary:** One shared application logic runs as desktop Electron and as browser PWA through a single window.board platform contract.
-* **How It Works (Plain English):** The renderer never talks to the OS directly. In Electron, preload exposes window.board via contextBridge with contextIsolation on. In the browser, web-storage, web-pdf, web-clipboard, and web-files adapters implement the same contract, with LibreOffice only in Electron.
-* **Data Flow Diagram:**
-```mermaid
-sequenceDiagram
-    participant UI as User
-    participant R as Renderer
-    participant P as preload.js window.board
-    participant M as main.js Electron Main
-    participant D as Boards Folder
-    UI->>R: Pen stroke, board open, export
-    R->>P: window.board.saveBoard(doc)
-    P->>M: ipcMain save-board
-    M->>D: Atomic temp + rename
-    D-->>M: Board path
-    M-->>R: Saved
-    Note over R: PWA path swaps P for SW + web-storage, same Store
-```
-* **Code Anchors (Grep Targets):**
-  * `main.js` -> `createWindow`, `ipcMain.handle`, `appProtocol`
-  * `preload.js` -> `contextBridge.exposeInMainWorld`, `window.board`
-  * `src/js/platform/web-storage.js` -> `openBoard`, `saveBoard`
-  * `src/js/platform/web-pdf.js` -> `renderPdfOffline`
-  * `src/js/platform/web-adapter.js` -> `platformInfo`, `capabilities`
-
-### [SUBSYSTEM: Document-Model-Op-Log] | Aliases: Store, doc.objects, operation log, undo, checkpoint, applyRemote
-> **1-Line Summary:** Nothing mutates the document directly; every change is a sequenced operation that is applied, pushed to undo, and broadcast so sync needs no editor changes.
-* **How It Works (Plain English):** Store owns doc.objects keyed by ID, doc.pages with margins, doc.audioTracks, doc.tags, and doc.aliases. Operations are add, del, set, order, and doc. checkpoint() snapshots full state and resets the log. applyRemote() replays peer ops with no undo entry and no echo.
-* **Data Flow Diagram:**
-```mermaid
-sequenceDiagram
-    participant T as Tools
-    participant S as Store
-    participant U as Undo Stack
-    participant L as LAN / Export
-    T->>S: applyOp(add)
-    S->>U: push op
-    S-->>L: onOp broadcast
-    L->>S: applyRemote(ops)
-    S->>S: checkpoint()
-```
-* **Code Anchors (Grep Targets):**
-  * `src/js/core/store.js` -> `Store`, `applyOp`, `checkpoint`, `applyRemote`, `onOp`
-  * `src/js/core/pages.js` -> `pagesFrom`, `cleanPage`, `DATE_RE`
-  * `src/js/core/markdown.js` -> `countTags`, `normalizeTextObject`
-  * `src/js/core/util.js` -> `uid`, `unionBox`
-
-### [SUBSYSTEM: Inking-Rendering] | Aliases: Canvas 2D, Bezier, DirectInk, pressure, background, culling, eraserRing, setPaintBand
-> **1-Line Summary:** Full-speed Canvas 2D with 3-layer progressive composition (Layer 0 background, Layer 1 progressive ink snapshot with dynamic 3.0-8.0ms budgeting, Layer 2 live 60 FPS overlays + compositor pointer/eraser layers), midpoint curves that never loop, and single-stroke rasterization with zoom LOD.
-* **How It Works (Plain English):** A stroke is one stroked path down its centerline curved through sample midpoints, staying inside its control triangle. Width is constant like felt pen; pressure sets stroke weight. Ink is stored exactly as captured, never thinned, and points keep p.t. Hover/rub eraser rings move on a dedicated DOM compositor layer (`#eraserRing` / `.eraser-ring`) without dirtying the canvas, while banded erases skip interior PDF drop shadows (`setPaintBand`) and active gestures defer idle freeze rebuilds (`isBusy`).
-* **Data Flow Diagram:**
-```mermaid
-flowchart LR
-    PT[Pointer events + p.t] --> Ink[Ink Engine]
-    Ink --> Store[(Store)]
-    Store --> Surface[Surface Draw Loop]
-    Surface --> Frozen[Frozen Base: exclude active audioId]
-    Surface --> Overlay[Dynamic Replay Pass]
-    Surface --> Canvas[Canvas 2D Buffer]
-```
-* **Code Anchors (Grep Targets):**
-  * `src/js/core/ink.js` -> `inkPath`, `inkRuns`, `calligraphyPath`
-  * `src/js/core/splines.js` -> `drawSpline`, `splineBounds`, `hitSpline`, `splineSvg`
-  * `src/js/core/sketchy.js` -> `drawSketchyShapeCanvas`, `shapeRoughSvg`, `ensureRoughLoaded`
-  * `src/js/core/render.js` -> `drawStroke`, `drawNeon`, `inkStyle`, `boardPaint`, `drawShape`, `drawCover`, `drawAudioCard`, `setPaintBand`, `drawImage`
-  * `src/js/core/surface.js` -> `drawScene`, `busy`, `warmFreeze`, `drawReplaySession`, `firstPointAfter`, `_drawWet`, `wetTail`, `setTransparentExport`
-  * `src/js/core/tools.js` -> `followGlow`, `ringEl`, `placeRing`, `hideRing`, `predictTail`, `eraseSweep`, `compProject`, `startVerticalSpace`, `startSplinePress`
-  * `src/js/core/recognize.js` -> `classifyInk`, `snapToShape`
-  * `src/js/core/transform.js` -> `moveObject`, `scaleHandles`, `rotate`, `translateObject`
-
-### [SUBSYSTEM: Importers-Conversion] | Aliases: PDF.js, LibreOffice, mammoth, OOXML, pdf-lib, conversion hidden window
-> **1-Line Summary:** Desktop conversion uses LibreOffice when installed and a hidden-window built-in fallback, while the browser renders PDFs offline with vendored PDF.js.
-* **How It Works (Plain English):** Insert Document or drag-drop hands files to the converter. soffice --headless --convert-to pdf gives real layout. Without LibreOffice, mammoth and a small OOXML reader run in src/convert.html and print to PDF. All importers target the same page-picker contract.
-* **Data Flow Diagram:**
-```mermaid
-sequenceDiagram
-    participant U as User
-    participant I as insert.js
-    participant C as soffice/msoffice
-    participant P as pagepicker.js
-    participant S as Store
-    U->>I: Drop file
-    I->>C: Convert to PDF
-    C-->>I: PDF bytes
-    I->>P: Show picker
-    P-->>S: Chosen pages/layout
-    S->>S: Add page objects
-```
-* **Code Anchors (Grep Targets):**
-  * `src/js/insert.js` -> `insertDocument`, `choosePages`
-  * `src/js/importers/pdf.js` -> `rasterize`, `pdfjs-dist`
-  * `src/js/importers/pptx.js` -> `readSlide`, `slideanim`
-  * `src/js/importers/slidemedia.js` -> `extractMedia`
-  * `soffice.js` -> `convertToPdf`, `LO_NOT_FOUND`
-  * `msoffice.js` -> `builtinConvert`, `GAZBOARD_DISABLE_LIBREOFFICE`
-  * `src/convert.html` -> `hiddenConvertWindow`
-
-### [SUBSYSTEM: LAN-Sync-Transport] | Aliases: X25519, AES-256-GCM, discovery, pairing, firewall, sync-inbox
-> **1-Line Summary:** Offline LAN handoff with no extra npm dependencies, using Node built-in crypto and explicit user acceptance before any board is saved.
-* **How It Works (Plain English):** Discovery advertises on UDP 53319, transfers use TCP 53318 with fallback port. Pairing codes expire in 5 minutes after 5 attempts. Received boards show sender, name, size, and preview; Keep both or Replace, Escape declines, and replacing the open board reloads it.
-* **Data Flow Diagram:**
-```mermaid
-flowchart TB
-    A[Device A: Settings Share ON] -->|UDP 53319 discover| B[Device B]
-    B -->|Pairing Code 5 min expiry| A
-    A -->|TCP 53318 X25519 + AES-GCM sealed board| B
-    B -->|Preview + Keep both/Replace| User[User]
-    User -->|Accept| Boards[(Boards Folder)]
-    User -->|Decline / Escape| Dropped[Drop Transfer]
-```
-* **Code Anchors (Grep Targets):**
-  * `sync/protocol.js` -> `PROTOCOL`, `createPairingCode`, `sealMessage`, `openMessage`
-  * `sync/node.js` -> `createTransport`, `listenForDiscovery`
-  * `sync/firewall.js` -> `checkFirewall`, `repairWindowsRules`
-  * `sync/desktop.js` -> `transferState`, `progress`
-
-### [SUBSYSTEM: Five-Domain-Engines] | Aliases: circuit sim, grapher, 3Dmol, FSRS, WASM, vendor offline, SharedLibraries, lib-loader
-> **1-Line Summary:** Pure-JS-first STEM engines plus optional `SharedLibraries` / on-demand CacheStorage bundles (`Mermaid`, `Chart.js`, `pdf-lib`, `Rough.js`, `3Dmol`, `function-plot`, `Math.js`, `Nerdamer`, `Tesseract`) resolved via `libraries.json` and `electron/library-manager.cjs`.
-* **How It Works (Plain English):** Core zero-network dependencies (`KaTeX`, `PDF.js` core, `JSZip`, `Mammoth`, `mp4-muxer`) remain bundled directly inside `src/vendor/`. Heavy optional libraries (`Mermaid`, `Chart.js`, `pdf-lib`, `Rough.js`, `3Dmol`, `function-plot`, `math.js`, `nerdamer`, `tesseract`, `fontkit`) resolve dynamically from `%LOCALAPPDATA%\SharedLibraries` on desktop (`electron/library-manager.cjs` + `app://` protocol fallback) or browser `CacheStorage` (`gazboard-libs-v1`) on PWA. If any optional library is missing at startup or first use, `library-inspector.js` surfaces an interactive download modal rather than silently failing. Circuit MNA (`solveMNA`), Function Grapher, and FSRS run cleanly offline in pure JS.
-* **Data Flow Diagram:**
-```mermaid
-flowchart LR
-    classDef startNode fill:#1d4ed8,stroke:#1e3a8a,color:#ffffff
-    classDef cacheNode fill:#0f766e,stroke:#115e59,color:#ffffff
-    classDef dlNode fill:#b45309,stroke:#78350f,color:#ffffff
-
-    Manifest["libraries.json Manifest"]:::startNode --> CoreVendor["src/vendor/ Core (KaTeX, PDF.js, JSZip)"]:::cacheNode
-    Manifest --> Resolver{"Local Check<br/>SharedLibraries / CacheStorage"}:::startNode
-    Resolver -->|"Found"| Loader["lib-loader.js / app:// Fallback"]:::cacheNode
-    Resolver -->|"Missing"| Modal["Download Modal (HTTPS Allowlist)"]:::dlNode
-    Modal -->|"Atomic Write / Cache"| Loader
-    Loader --> Engines["Diagrams, pdf-lib, Rough.js, STEM"]:::cacheNode
+    Input([Pointer, audio, imported files]):::entryNode -->|"pointer events + p.t"| Tools[Tools and Interaction state machine]:::coreNode
+    Input -->|"recorded audio track"| Recorder[AudioRecorder]:::coreNode
+    Tools -->|"App applyOp"| Store[(Store: objects, pages, tracks, op log)]:::storeNode
+    Recorder -->|"track metadata"| Store
+    Store -->|"ordered objects"| Surface[Surface: 3-layer Canvas 2D composition]:::coreNode
+    Surface -->|"baked ink + live overlay"| Screen([Rendered board]):::storeNode
+    Store -->|"checkpoint / applyRemote"| Bridges[LAN sync, export, ecosystem bridges]:::coreNode
+    Bridges -.->|"on failure"| Fallback[Local-only fallback]:::guardNode
 
     subgraph Legend["Legend (Color Guide)"]
-        L1["Blue = Manifest & Discovery"]:::startNode
-        L2["Teal = Ready Local Engines"]:::cacheNode
-        L3["Amber = Optional User Download"]:::dlNode
-    end
-```
-* **Code Anchors (Grep Targets):**
-  * `electron/library-manager.cjs` -> `loadMergedManifest`, `resolveSharedLibraryFile`, `checkLibraryAvailability`, `downloadLibraries`
-  * `src/js/core/lib-loader.js` -> `loadScriptLibrary`
-  * `src/js/ui/library-inspector.js` -> `checkLibrariesOnStartup`, `promptMissingLibraries`, `showLibraryInspector`
-  * `src/js/core/circuit-sim.js` -> `solveMNA`, `stepSim`, `armatureLatch`
-  * `src/js/core/formula-graph.js` -> `parseFormula`, `tangentAt`, `riemannSum`
-  * `src/js/core/scientific-math.js` -> `CAS`, `matrixDet`, `naturalMathToLaTeX`
-  * `src/js/core/fsrs.js` -> `scheduleReview`, `exportClozeDeck`
-  * `src/vendor/libraries.json` -> `manifestVersion`, `sharedRelPath`
-
-### [SUBSYSTEM: Gesture-Arbitration-And-Radial-HUD] | Aliases: gesture arbitration, HoldGestureManager, RadialShortcutRing, radial menu, dwell timer
-> **1-Line Summary:** Hardware-differentiated gesture arbitration engine with dual dwell timers, domain priority dispatching, and zero-dot radial shortcut ring.
-* **How It Works (Plain English):** The coordinator replaces fragmented, conflicting setTimeout calls. It splits hold into two distinct dwell phases: a Stationary Dwell Timer (< 18px movement) that opens domain modals (circuit component properties, answer cover toggle) or on empty canvas opens the Radial Menu (stylus) / Context Menu (mouse), and a Post-Stroke Dwell Timer (>= 24px stroke with pause) that triggers holdToShape. On stationary hold triggers, interaction.abortActiveStroke() immediately cleans up the 1-point buffer to prevent phantom ink dots and undo artifacts. Placing a second finger down immediately cancels pending holds to preserve smooth pinch-to-zoom.
-* **Data Flow Diagram:**
-```mermaid
-flowchart TD
-    PD[Pointer Down] --> MT{Pointers >= 2?}
-    MT -->|Yes| Cancel[Cancel Hold & Allow Pinch Zoom]
-    MT -->|No| InitHold[Start Stationary Hold Timer]
-    InitHold --> PM[Pointer Move / Draw]
-    PM --> DistCheck{Travel >= 18px?}
-    DistCheck -->|Yes| AbortStat[Abort Stationary Hold]
-    AbortStat --> PostStroke[Start Post-Stroke Dwell Timer]
-    PostStroke --> PauseCheck{Paused >= 450ms?}
-    PauseCheck -->|Yes| HoldShape[interaction.holdToShape]
-    PauseCheck -->|No| RegularStroke[Regular Ink Stroke]
-    DistCheck -->|No (Stationary)| StatTimer{Held >= 450-700ms?}
-    StatTimer -->|Yes| Discard[interaction.abortActiveStroke]
-    Discard --> DomainHit{Hit Domain Component?}
-    DomainHit -->|Circuit Component| CompModal[Open Component Modal]
-    DomainHit -->|Study Cover| ToggleCover[Toggle Conceal/Reveal]
-    DomainHit -->|Empty Canvas| DevCheck{Pointer Type?}
-    DevCheck -->|Pen / Stylus| RadialHUD[Open RadialShortcutRing]
-    DevCheck -->|Mouse / Touch| ContextHUD[Open Context Menu]
-```
-* **Code Anchors (Grep Targets):**
-  * `src/js/core/hold-manager.js` -> `HoldGestureManager`
-  * `src/js/ui/radial.js` -> `RadialShortcutRing`
-  * `src/js/core/tools.js` -> `abortActiveStroke`
-
-### [SUBSYSTEM: Cross-App-Ecosystem-Bridges] | Aliases: ecosystem bridges, global resources, mermaid bridge, SymPy CAS, video remux, triarchy sync, Anki media
-> **1-Line Summary:** Modular Electron IPC companions for zero-context shared library resolution, Mermaid Manager round-trip editing, desktop Python/SymPy CAS worker, FFmpeg MKV remuxing, and Obsidian/Anki synchronization.
-* **How It Works (Plain English):** Custom integration logic is decoupled from upstream monoliths into isolated CommonJS companion modules under `electron/`. `global-resources.cjs` resolves shared libraries, `ecosystem-registry.json`, `ecosystem-secrets.json`, and sanitized service URLs (`getEcosystemServices`) across environment variables, user local paths, and legacy junctions. `mermaid-bridge.cjs` writes temporary UTF-8 `.mmd` files, watches them for user saves, and updates open board diagrams. `cas-sympy.cjs` executes exact symbolic math via local Python with a pure-JS fallback. `media-bridge.cjs` resolves FFmpeg via `toolchains.ffmpeg`, auto-discovers sibling `.srt`/`.vtt` subtitles, and remuxes `.mkv` files via FFmpeg stream-copy when local videos are inserted or played. `triarchy-bridge.cjs` syncs board Markdown sidecars via `Obsidian Agent Manager` (`:27125` HTTP `/note/create`) with atomic UTF-8 vault-file fallback (including `.canvas`), and parses `gaussboard://` deep links dispatched from `main.js` through `preload.js -> onDeepLink` to `app.js -> focusObjectById`. `cli-export.cjs` provides headless `--inspect`, `--export-md`, and `--export-canvas` with `--json` output before GUI initialization.
-* **Code Anchors (Grep Targets):**
-  * `electron/global-resources.cjs` -> `resolveCommonLibrariesDir`, `resolveEcosystemRegistry`, `resolveEcosystemSecrets`, `getEcosystemServices`
-  * `electron/mermaid-bridge.cjs` -> `openInMermaidManager`, `findMermaidManagerExecutable`
-  * `electron/cas-sympy.cjs` -> `evalSympy`
-  * `electron/media-bridge.cjs` -> `findFfmpegExecutable`, `remuxToMp4`, `findSiblingSubtitles`
-  * `electron/triarchy-bridge.cjs` -> `resolveObsidianVaultDir`, `syncToObsidianVault`, `parseGaussBoardDeepLink`, `deepLinkFromArgv`, `checkEcosystemHealth`
-  * `electron/cli-export.cjs` -> `hasCliFlags`, `readBoardArchive`, `inspectBoard`, `runCli`
-  * `electron/spice-bridge.cjs` -> `resolveNgspiceWasmPath`, `resolveTinaExecutable`, `getSpiceRuntimeStatus`, `launchTinaTi`
-  * `electron/rag-bridge.cjs` -> `postRagIngestEvent`, `searchRagEcosystem`, `requestAudioTranscription`, `sendToDeepTutor`
-  * `src/js/core/spice-engine.js` -> `SpiceEngine`, `generateSpiceNetlist`, `exportSpiceNetlistFile`
-  * `src/js/core/pentagram-sync.js` -> `buildBoardSyncBundle`, `syncBoardToEcosystem`, `sendBoardContextToDeepTutor`
-
-### [SUBSYSTEM: Planned-Pentagram-RAG-And-Dual-Spice-Flow] | Aliases: RAG Manager, 27130, ngspice-wasm, gaussboard URI, ankiNoteId
-> **1-Line Summary:** Implemented Phase 1–4 upgrades adding `ngspice-wasm` as a switchable SPICE solver alongside `solveMNA`, registering `gaussboard://` URI dispatch, deduplicating AnkiConnect sync, and publishing board/audio updates to `RAG Manager` (`:27130`) (`docs/modules/pentagram-audit-and-upgrades.md`).
-
-```mermaid
-flowchart LR
-    classDef startNode fill:#1d4ed8,stroke:#1e3a8a,color:#ffffff
-    classDef processNode fill:#0f766e,stroke:#115e59,color:#ffffff
-    classDef hubNode fill:#7c3aed,stroke:#4c1d95,color:#ffffff
-
-    GB["GaussBoard Store<br/>Boards + Audio + Circuits"]:::startNode -->|"MNA Live / ngspice-wasm"| SIM["Dual Circuit Engine"]:::processNode
-    GB -->|".md + .canvas + PNG + .srt"| OBS["Obsidian Nihon :27125"]:::processNode
-    GB -->|"ankiNoteId + updateNoteFields"| ANKI["AnkiConnect :8765"]:::processNode
-    GB -->|"UTF-8 .mmd round-trip"| MERM["Mermaid Manager"]:::processNode
-    GB -->|"POST /v1/ingest/event (xref_id)"| RAG[("RAG Manager :27130<br/>embeddinggemma-2:440m + Whisper")]:::hubNode
-    RAG -->|"Search & Context"| DT["DeepTutor :8001"]:::startNode
-
-    subgraph Legend["Legend (Color Guide)"]
-        L1["Blue = GaussBoard & DeepTutor"]:::startNode
-        L2["Teal = Dual Circuit & Sibling Bridges"]:::processNode
-        L3[("Purple = Central RAG Manager")]:::hubNode
+        L1([Blue = user or external input]):::entryNode
+        L2[Teal = engine and bridge logic]:::coreNode
+        L3[(Green = persisted or rendered state)]:::storeNode
+        L4[Red = failure guard]:::guardNode
     end
 ```
 
 ## 2. Tech Stack & Why We Chose It
 
 | Layer | Tool / Library | Plain-English Reason Why |
-| --- | --- | --- |
-| Desktop host | Electron 43, electron-builder, electron-updater | Cross-platform Windows/macOS/Linux desktop with single JS codebase and in-app updates |
-| UI rendering | Vanilla JS ES6 modules + HTML5 Canvas 2D | Zero framework overhead, fastest pen loop, no React/virtual DOM latency on ink |
-| Inking math | Pure JS cubic Bezier + DirectInk pluggable | Pressure support with velocity-weighted smoothing and no native build step |
-| Document model | Store + operation log (checkpoint/applyRemote) | Undo, replay, and future LAN sync share one seam with no editor rewrite |
-| PDF import | pdfjs-dist 4.10.38 vendored, pdf-lib | Browser and desktop render the same PDF offline without server conversion |
-| Office import | LibreOffice when present, mammoth + OOXML fallback | Real layout when possible, readable fallback when not, no cloud dependency |
-| Math | KaTeX 0.16.21, nerdamer, math.js, function-plot | Offline TeX typesetting, CAS, and graphing with no runtime CDN |
-| Media | mp4-muxer + WebCodecs/WebM | WebM keeps audio by default, MP4 is video-only with explicit notice |
-| Sync crypto | Node built-in crypto X25519 + AES-256-GCM | No extra supply chain for room-scale handoff, offline by design |
-| Android | Kotlin + Jetpack Compose under android/ | Native mobile board reuse with same storage and export contracts |
-| Web | PWA service worker sw.js | Installable browser board that works offline after first load |
+| :--- | :--- | :--- |
+| Desktop host | Electron ^43.4.1, electron-builder, electron-updater | One JavaScript codebase for Windows, macOS and Linux with in-app updates. |
+| UI rendering | Vanilla ES modules + HTML5 Canvas 2D | Zero framework overhead keeps the pen loop at frame rate; no virtual DOM latency on ink. |
+| Inking math | Pure-JS cubic Bezier with pluggable ink engines | Pressure support and velocity-weighted smoothing with no native build step. |
+| Document model | Store plus operation log (`checkpoint` / `applyRemote`) | Undo, replay and sync share one seam, so no editor rewrite is needed per feature. |
+| PDF import | `pdfjs-dist` 4.10.38 vendored, `pdf-lib` on demand | Browser and desktop render the same PDF offline without a server round-trip. |
+| Office import | LibreOffice when present, `mammoth` plus OOXML fallback | Real layout when available, a readable fallback when not, and no cloud dependency. |
+| Math | KaTeX, nerdamer, math.js, function-plot (SharedLibraries) | Offline TeX typesetting, CAS and graphing without a runtime CDN. |
+| Media | `mp4-muxer` with WebCodecs/WebM | WebM keeps audio by default; MP4 is video-only and always warns. |
+| Sync crypto | Node built-in `crypto` X25519 + AES-256-GCM | No extra supply-chain surface for classroom-scale handoff, offline by design. |
+| Android | Kotlin + Jetpack Compose under `android/` | Native shell that reuses the same board and export contracts. |
+| Web | PWA service worker with precache manifest | Installable browser board that works offline after first load. |
 
-## 3. Core Subsystems & Engineering Tricks
-See SUBSYSTEM sections above: Dual-Runtime-Platform, Document-Model-Op-Log, Inking-Rendering, Importers-Conversion, LAN-Sync-Transport, Five-Domain-Engines.
+## 3. Core Subsystems
 
-## 4. Verification & Health Checks
+### Dual Runtime Platform
+One shared application core runs as an Electron desktop app and as a browser PWA through a single `window.board` platform contract.
+* **Plain-English Walkthrough:** The renderer never talks to the OS directly. In Electron, the preload script exposes a narrow `window.board` API through `contextBridge` with context isolation on. In the browser, the web storage, PDF, clipboard and file adapters implement the same contract, so the editor code above it never branches. LibreOffice-based conversion exists only on desktop.
+* **Code Anchors:**
+  * `main.js :: createWindow`
+  * `main.js :: registerProtocol`
+  * `preload.js :: clipboardWrite`
+  * `src/js/platform/platform.js :: initPlatform`
+  * `src/js/platform/web-storage.js :: saveBoard`
+  * `src/js/platform/web-adapter.js :: createWebAdapter`
+  * `src/js/platform/web-pdf.js :: generatePdfFromHtml`
 
-### [VERIFY: New-Features-Smoke] | Aliases: smoke, new-features, 24/24, CI smoke
-> **1-Line Summary:** The active directive suite that must pass 24/24 before any change is called done.
-* **Automated UI / Logic Verification:** `node scripts/smoke.js --new-features`
+### Document Model Op Log
+Nothing mutates the document directly; every change is a sequenced operation that is applied, pushed to undo, and broadcast so sync needs no editor changes.
+* **Plain-English Walkthrough:** The store owns objects keyed by ID, page geometry with margins, audio tracks, tags and aliases. Operations are add, delete, set, reorder and document-level changes. `checkpoint()` snapshots full state and resets the log; `applyRemote()` replays peer operations with no undo entry and no echo back to the sender.
+* **Code Anchors:**
+  * `src/js/core/store.js :: Store`
+  * `src/js/core/store.js :: _apply`
+  * `src/js/core/store.js :: checkpoint`
+  * `src/js/core/store.js :: applyRemote`
+  * `src/js/core/store.js :: onOp`
+  * `src/js/core/pages.js :: pagesFrom`
+  * `src/js/core/util.js :: unionBox`
 
-### [VERIFY: I18n-Parity-Check] | Aliases: i18n-check, translations, 2480 keys, 7 locales, lint
-> **1-Line Summary:** Proves English keys match all 7 locales at 2,480/2,480 with zero missing strings.
-* **Type & Lint Check:** `node scripts/i18n-check.js`
+### Inking Rendering
+Full-speed Canvas 2D with three-layer composition, midpoint curves that never loop, and single-stroke rasterisation with zoom-aware level of detail.
+* **Plain-English Walkthrough:** A stroke is one path stroked down its centreline, curved through sample midpoints and kept inside its control triangle, so width stays even like a felt pen while pressure sets the weight. Ink is stored exactly as captured and never thinned. Hover and rub feedback lives on a dedicated compositor element, so moving the eraser ring never repaints the board underneath.
+* **Code Anchors:**
+  * `src/js/core/ink.js :: inkPath`
+  * `src/js/core/ink.js :: inkRuns`
+  * `src/js/core/ink.js :: getInkEngine`
+  * `src/js/core/render.js :: drawStroke`
+  * `src/js/core/render.js :: drawNeon`
+  * `src/js/core/render.js :: inkStyle`
+  * `src/js/core/render.js :: boardPaint`
+  * `src/js/core/render.js :: setPaintBand`
+  * `src/js/core/surface.js :: Surface`
+  * `src/js/core/surface.js :: _paintOrder`
+  * `src/js/core/surface.js :: _paintHeavy`
+  * `src/js/core/surface.js :: _getSliceBudgetMs`
+  * `src/js/core/surface.js :: warmFreeze`
 
-### [VERIFY: Full-Regression-Suite] | Aliases: smoke builtin, 1247 assertions, full suite, test:all
-> **1-Line Summary:** Optional full base regression plus pure-Node unit suites (`wishlist-features.test.mjs`, `web-pwa.test.js`, `android-*.test.js`).
-* **Automated UI / Logic Verification:** `node scripts/smoke.js`, `node --test test/wishlist-features.test.mjs`, `node test/web-pwa.test.js`
-* **Focused Checks:** `node scripts/smoke.js --builtin`, `node scripts/smoke-custom.js`, `node --test test/p1-hardening.test.mjs`, `node --test test/video-framing.test.mjs`, `node scripts/smoke.js --features-4.8.4.1`
+### Importers Conversion
+Desktop conversion uses LibreOffice when installed and a hidden-window built-in fallback, while the browser renders PDFs offline with vendored PDF.js.
+* **Plain-English Walkthrough:** Insert Document or a drag-drop hands the file to the converter. A headless LibreOffice conversion gives true layout; without LibreOffice, `mammoth` and a small OOXML reader run inside a hidden window and print to PDF. Every importer then hands off to the same page-picker contract, which returns chosen pages and a layout mode.
+* **Code Anchors:**
+  * `src/js/insert.js :: insertDocument`
+  * `src/js/insert.js :: layoutPages`
+  * `src/js/importers/pdf.js :: openPdf`
+  * `src/js/importers/pdf.js :: pdfToPages`
+  * `src/js/importers/pptx.js :: pptxToSlides`
+  * `src/js/importers/slidemedia.js :: fixSlideMedia`
+  * `src/js/ui/pagepicker.js :: choosePages`
+  * `main.js :: convertWithSoffice`
+  * `main.js :: convertWithHiddenWindow`
+  * `msoffice.js :: convertWithMsOffice`
 
-### [VERIFY: Portable-Exe-Packaging] | Aliases: electron-builder, portable exe, dist win, NSIS, cloud build
-> **1-Line Summary:** Builds NSIS installer plus portable exe in CI; artifacts land in dist/ and attach to tag-triggered releases.
-* **Portable `.exe` Packaging Command:** `npm run dist:win`
-* **Other Targets:** `npm run dist:mac`, `npm run dist:linux`, `npm run build:web`
+### Lan Sync Transport
+Offline LAN handoff with no extra npm dependencies, using Node built-in crypto and explicit user acceptance before any board is saved.
+* **Plain-English Walkthrough:** Discovery advertises on UDP 53319 and transfers use TCP 53318. Pairing codes expire after five minutes and five attempts. A received board shows sender, name, size and preview before the user chooses Keep both or Replace; declining drops the transfer without touching the boards folder. Firewall inspection and repair is Windows-specific and detect-only on macOS and Linux.
+* **Code Anchors:**
+  * `sync/protocol.js :: PROTOCOL`
+  * `sync/protocol.js :: createPairingKeys`
+  * `sync/protocol.js :: seal`
+  * `sync/protocol.js :: open`
+  * `sync/node.js :: createSyncNode`
+  * `sync/node.js :: beginPairing`
+  * `sync/firewall.js :: winInspect`
+  * `sync/firewall.js :: repair`
+  * `sync/desktop.js :: createSyncService`
+
+### Engine Registry And SharedLibraries
+Pure-JS-first engines plus optional heavy libraries resolved from `%LOCALAPPDATA%\SharedLibraries` on desktop or `CacheStorage` in the browser, all driven by one manifest.
+* **Plain-English Walkthrough:** Core zero-network dependencies stay bundled in `src/vendor/`. Anything heavy resolves at first use through `libraries.json`: on desktop the library manager looks in the shared folder and falls back to the `app://` protocol, and in the browser the web adapter checks and fills `CacheStorage` under a strict HTTPS allowlist. If something is missing, the library inspector opens an interactive download modal instead of failing silently.
+* **Code Anchors:**
+  * `src/vendor/libraries.json :: sharedRelPath`
+  * `electron/library-manager.cjs :: loadMergedManifest`
+  * `electron/library-manager.cjs :: checkLibraryAvailability`
+  * `electron/library-manager.cjs :: resolveSharedLibraryFile`
+  * `electron/library-manager.cjs :: downloadLibraries`
+  * `electron/global-resources.cjs :: resolveCommonLibrariesDir`
+  * `electron/global-resources.cjs :: resolveEcosystemRegistry`
+  * `src/js/core/lib-loader.js :: loadScriptLibrary`
+  * `src/js/ui/library-inspector.js :: checkLibrariesOnStartup`
+  * `src/js/ui/library-inspector.js :: promptMissingLibraries`
+
+### Gesture Arbitration And Radial Hud
+Hardware-differentiated gesture arbitration with dual dwell timers, domain priority dispatching, and a zero-dot radial shortcut ring.
+* **Plain-English Walkthrough:** The coordinator replaces scattered timers with two distinct phases. A stationary dwell under the travel threshold opens a domain modal or, on empty canvas, the radial ring for a stylus and a context menu for a mouse. A post-stroke dwell converts a freehand line into a geometric shape. On any stationary trigger the active ink buffer is discarded first, so no one-point dot reaches the document or the undo stack, and a second finger cancels everything to protect pinch zoom.
+
+```mermaid
+flowchart TD
+    classDef entryNode fill:#1d4ed8,stroke:#1e3a8a,color:#ffffff
+    classDef coreNode fill:#0f766e,stroke:#115e59,color:#ffffff
+    classDef outNode fill:#15803d,stroke:#14532d,color:#ffffff
+    classDef guardNode fill:#b91c1c,stroke:#7f1d1d,color:#ffffff
+
+    Down([Pointer down]):::entryNode -->|"count pointers"| Multi{Two or more fingers?}
+    Multi -->|"yes"| Cancel[Cancel pending hold, allow pinch]:::guardNode
+    Multi -->|"no"| Stationary[Start stationary dwell timer]:::coreNode
+    Stationary -->|"moved past travel threshold"| PostStroke[Start post-stroke dwell timer]:::coreNode
+    PostStroke -->|"paused long enough"| Shape([Convert stroke to shape]):::outNode
+    Stationary -->|"held in place"| Discard[Discard active ink buffer]:::guardNode
+    Discard -->|"hit circuit part or cover"| Domain([Open domain action]):::outNode
+    Discard -->|"empty canvas: stylus"| Ring([Open radial ring]):::outNode
+    Discard -->|"empty canvas: mouse"| Menu([Open context menu]):::outNode
+
+    subgraph Legend["Legend (Color Guide)"]
+        L1([Blue = pointer entry]):::entryNode
+        L2[Teal = dwell arbitration]:::coreNode
+        L3([Green = user-visible outcome]):::outNode
+        L4[Red = abort and cancel guards]:::guardNode
+    end
+```
+* **Code Anchors:**
+  * `src/js/core/hold-manager.js :: HoldGestureManager`
+  * `src/js/core/hold-manager.js :: evaluateHold`
+  * `src/js/core/hold-manager.js :: setMode`
+  * `src/js/ui/radial.js :: RadialMenu`
+  * `src/js/core/tools.js :: abortActiveStroke`
+  * `src/js/core/tools.js :: HOLD_TRAVEL`
+
+### Cross App Ecosystem Bridges
+Modular Electron IPC companions for shared-library resolution, Mermaid Manager round-trip editing, desktop SymPy CAS, FFmpeg remuxing, and Obsidian/Anki/RAG synchronisation.
+* **Plain-English Walkthrough:** Custom integration logic is deliberately kept out of the upstream monoliths. Each companion module owns one integration and `main.js` only adds a require plus a dispatch hook. The global-resources module resolves shared libraries, the ecosystem registry and sanitised service URLs; the Mermaid bridge writes temporary zero-BOM files and watches them for user saves; the CAS module runs exact symbolic maths through local Python with a pure-JS fallback; the media bridge finds FFmpeg, sibling subtitles and remuxes containers; the triarchy bridge syncs Markdown sidecars and parses `gaussboard://` deep links.
+* **Code Anchors:**
+  * `electron/global-resources.cjs :: getEcosystemServices`
+  * `electron/mermaid-bridge.cjs :: openInMermaidManager`
+  * `electron/cas-sympy.cjs :: evalSympy`
+  * `electron/media-bridge.cjs :: remuxToMp4`
+  * `electron/media-bridge.cjs :: findSiblingSubtitle`
+  * `electron/triarchy-bridge.cjs :: syncToObsidianVault`
+  * `electron/triarchy-bridge.cjs :: parseGaussBoardDeepLink`
+  * `electron/cli-export.cjs :: runCli`
+  * `electron/rag-bridge.cjs :: postRagIngestEvent`
+  * `electron/spice-bridge.cjs :: getSpiceRuntimeStatus`
+
+## 4. End-to-End Feature Flows
+
+### Audio Ink Replay Loop
+Capture voice and timestamped ink together, then replay the strokes in time with the audio without re-timing anything.
+* **Plain-English Walkthrough:** While recording, each captured point carries its timestamp, so the track is a faithful log rather than an animation. On playback the replay engine walks that log against the audio clock, and the surface reveals strokes only in the live overlay pass so baked pixels never contain replay ink. A concealed answer cover is redrawn above the overlay, so playback can never leak a hidden answer.
+
+```mermaid
+flowchart LR
+    classDef entryNode fill:#1d4ed8,stroke:#1e3a8a,color:#ffffff
+    classDef coreNode fill:#0f766e,stroke:#115e59,color:#ffffff
+    classDef outNode fill:#15803d,stroke:#14532d,color:#ffffff
+    classDef guardNode fill:#b91c1c,stroke:#7f1d1d,color:#ffffff
+
+    Mic([Microphone plus stylus]):::entryNode -->|"points carry p.t"| Rec[AudioRecorder and ink capture]:::coreNode
+    Rec -->|"track metadata"| Track[(Board audio track)]:::outNode
+    Track -->|"load on play"| Engine[ReplayEngine]:::coreNode
+    Engine -->|"reveal up to time T"| Overlay[Surface overlay pass]:::coreNode
+    Overlay -->|"secrets stay hidden"| Covers[Redraw concealed covers]:::guardNode
+    Overlay -->|"strokes appear"| View([Board replays in sync]):::outNode
+
+    subgraph Legend["Legend (Color Guide)"]
+        L1([Blue = capture entry]):::entryNode
+        L2[Teal = replay engine and surface]:::coreNode
+        L3[(Green = stored track and final view)]:::outNode
+        L4[Red = secrecy guard]:::guardNode
+    end
+```
+* **Code Anchors:**
+  * `src/js/core/audio-recorder.js :: AudioRecorder`
+  * `src/js/core/replay.js :: ReplayEngine`
+  * `src/js/core/replay.js :: loadTrack`
+  * `src/js/core/replay.js :: mediaDuration`
+  * `src/js/core/surface.js :: drawReplaySession`
+  * `src/js/core/replay-clock.js :: replaySceneFilter`
+  * `src/js/ui/audio-bar.js :: AudioBar`
+  * `src/js/ui/audio-bar.js :: setWaveformBuffer`
+
+### Document Import To Pages
+Take any dropped document to a converted PDF, a page choice, and independently annotatable page objects on the board.
+* **Plain-English Walkthrough:** The user drops or picks a file, conversion resolves to PDF, and the picker asks which pages and which layout. The chosen pages become locked page objects with a document identifier, so ink erases without ever damaging the page image, and the board grows or shrinks to fit the requested layout.
+* **Code Anchors:**
+  * `src/js/importers/pdf.js :: pdfToPages`
+  * `src/js/importers/pdf.js :: renderPageTo`
+  * `src/js/ui/pagepicker.js :: parseRange`
+  * `src/js/insert.js :: layoutPages`
+
+### Lan Board Handoff
+Discover a peer, pair with a one-time code, transfer a sealed board, and require an explicit accept before it is stored.
+* **Plain-English Walkthrough:** Both devices open a discovery socket; the sender picks a peer and a pairing code is shown on the receiver. Keys are X25519 and the board is sealed with AES-256-GCM. The receiver previews the transfer and must choose Keep both or Replace, after which the boards folder is written through the normal atomic save path.
 
 ## 5. Recipes: How to Add New Things Safely
-* **To add a new canvas tool:**
-  1. Edit `src/js/core/tools.js` -> `Tools` state handlers (preserving `p.t` timestamps on stroke points per `TRAP 2`)
-  2. Register tool button/shortcut in `src/js/ui/toolbar.js` and `src/js/app.js`
-  3. Add render case in `src/js/core/render.js` (or modular helper in `src/js/core/`) and `src/js/export.js`
-  4. Verify with `node scripts/i18n-check.js` and `node test/web-pwa.test.js`
-* **To add a new STEM engine or optional library:**
-  1. Prefer pure JS / vendored WASM (or pair optional desktop native/WASM with a clean PWA fallback per `Pure-JS-First-With-Optional-Desktop-Native-WASM`) and verify ink timestamps (`p.t`) remain untouched
-  2. Offload heavy optional bundles into `%LOCALAPPDATA%\SharedLibraries` (`electron/library-manager.cjs`) with `sharedRelPath` + allowlisted `downloadUrl` in `src/vendor/libraries.json` (`loadScriptLibrary` handles both desktop and PWA `CacheStorage`)
-  3. Wire ribbon metadata / pins in `src/js/ui/toolbar.js` -> `getPinMetadata`
-  4. Verify with `node scripts/i18n-check.js`, `node --test test/wishlist-features.test.mjs`, and `node test/web-pwa.test.js`
-* **To add a new locale:**
-  1. Create `src/locales/<code>.json` with the English sentence as key
-  2. Register in `src/js/i18n.js` -> `LANGUAGES`
-  3. Verify with `node scripts/i18n-check.js`
+Step-by-step recipes for a new canvas tool, a new STEM engine or optional library, a new locale, and a new cross-app bridge live in `docs/modules/extension-recipes.md`.

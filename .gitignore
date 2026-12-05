@@ -9,3 +9,7 @@ sync-inbox/
 dist-sync/
 argon code files/
 
+# CI logs & failure reports
+.ci-logs/
+.ci-report/
+
