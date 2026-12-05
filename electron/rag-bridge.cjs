@@ -108,13 +108,15 @@ async function postRagIngestEvent(payload = {}, options = {}) {
   });
 }
 
-async function searchRagEcosystem({ query, limit = 12, sources, apiUrl, token, timeoutMs = 4000 } = {}) {
+async function searchRagEcosystem({ query, limit = 12, sources, cluster, domain, apiUrl, token, timeoutMs = 4000 } = {}) {
   const q = String(query || '').trim();
   if (!q) return { ok: true, results: [], total: 0 };
 
   const cfg = resolveRagApiConfig();
   const resolvedUrl = apiUrl || cfg.url;
   const resolvedToken = token !== undefined ? token : cfg.token;
+  const normalizedCluster = typeof cluster === 'string' && cluster.trim() ? cluster.trim() : null;
+  const normalizedDomain = typeof domain === 'string' && domain.trim() ? domain.trim() : null;
 
   let res = await requestLoopbackJson(resolvedUrl, {
     method: 'POST',
@@ -122,7 +124,9 @@ async function searchRagEcosystem({ query, limit = 12, sources, apiUrl, token, t
     body: {
       query: q,
       limit,
-      ...(Array.isArray(sources) && sources.length ? { sources } : {})
+      ...(Array.isArray(sources) && sources.length ? { sources } : {}),
+      ...(normalizedCluster ? { cluster: normalizedCluster } : {}),
+      ...(normalizedDomain ? { domain: normalizedDomain } : {})
     },
     token: resolvedToken,
     timeoutMs
@@ -130,6 +134,8 @@ async function searchRagEcosystem({ query, limit = 12, sources, apiUrl, token, t
 
   if (!res.ok && res.status === 405) {
     const qs = new URLSearchParams({ q, limit: String(limit) });
+    if (normalizedCluster) qs.set('cluster', normalizedCluster);
+    if (normalizedDomain) qs.set('domain', normalizedDomain);
     res = await requestLoopbackJson(resolvedUrl, {
       method: 'GET',
       pathSuffix: `/v1/search?${qs.toString()}`,
@@ -153,7 +159,9 @@ async function searchRagEcosystem({ query, limit = 12, sources, apiUrl, token, t
     sourceApp: item?.source_app || item?.sourceApp || item?.source || 'rag-manager',
     sourceUri: item?.source_uri || item?.sourceUri || item?.uri || item?.deep_link || '',
     score: typeof item?.score === 'number' ? item.score : null,
-    xrefId: item?.xref_id || item?.xrefId || null
+    xrefId: item?.xref_id || item?.xrefId || null,
+    cluster: item?.cluster || null,
+    domain: item?.domain || null
   }));
 
   return {

@@ -699,12 +699,13 @@ test('Phase 4 M13-02 & M14-01: canonical xref_id sidecar, RAG/DeepTutor loopback
     req.on('data', (c) => chunks.push(c));
     req.on('end', () => {
       const raw = Buffer.concat(chunks).toString('utf8');
+      const reqBody = raw ? JSON.parse(raw) : null;
       requests.push({
         method: req.method,
         url: req.url,
         auth: req.headers.authorization,
         origin: req.headers.origin,
-        body: raw ? JSON.parse(raw) : null
+        body: reqBody
       });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       if (req.url === '/v1/ingest/event') {
@@ -718,7 +719,9 @@ test('Phase 4 M13-02 & M14-01: canonical xref_id sidecar, RAG/DeepTutor loopback
             source_app: 'obsidian',
             source_uri: 'gaussboard://open?board=b_pentagram_4&obj=n1',
             score: 0.94,
-            xref_id: 'xref_gb_b_pentagram_4'
+            xref_id: 'xref_gb_b_pentagram_4',
+            cluster: reqBody?.cluster || 'academic',
+            domain: reqBody?.domain || 'Physics'
           }]
         }));
       } else if (req.url === '/v1/transcribe') {
@@ -758,10 +761,21 @@ test('Phase 4 M13-02 & M14-01: canonical xref_id sidecar, RAG/DeepTutor loopback
     assert.equal(synced.obsidian.canvas.vaultRel, 'Whiteboards/Electromagnetics_IV.canvas');
     assert.equal(synced.rag.ok, true);
 
-    const search = await ragBridge.searchRagEcosystem({ query: 'Faraday', apiUrl, token: 'rag-secret-1' });
+    const search = await ragBridge.searchRagEcosystem({
+      query: 'Faraday',
+      cluster: 'academic',
+      domain: 'Physics',
+      apiUrl,
+      token: 'rag-secret-1'
+    });
     assert.equal(search.ok, true);
     assert.equal(search.results.length, 1);
     assert.equal(search.results[0].sourceApp, 'obsidian');
+    assert.equal(search.results[0].cluster, 'academic');
+    assert.equal(search.results[0].domain, 'Physics');
+    const searchReq = requests.find((r) => r.url === '/v1/search');
+    assert.equal(searchReq.body.cluster, 'academic');
+    assert.equal(searchReq.body.domain, 'Physics');
 
     const tr = await ragBridge.requestAudioTranscription({ boardId: 'b_pentagram_4', trackId: 'aud_9', apiUrl, token: 'rag-secret-1' });
     assert.equal(tr.ok, true);

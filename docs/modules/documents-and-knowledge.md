@@ -54,7 +54,7 @@ Device-to-device board handoff on the same Wi-Fi with X25519 and AES-256-GCM, on
   * `sync/desktop.js :: createSyncService`
 
 ### Pentagram And RAG Manager Interoperability
-Connects GaussBoard to the central RAG Manager, Obsidian, the Mermaid Manager, DeepTutor, and Anki through canonical cross-reference sidecars, URI handling, idempotent Anki sync, and a headless CLI export.
+Connects GaussBoard to the central RAG Manager, Obsidian, the Mermaid Manager, DeepTutor, and Anki through canonical cross-reference sidecars, URI handling, idempotent Anki sync, and a headless CLI export. `searchRagEcosystem` forwards optional `cluster` (`academic` / `cognition` / `general` / `all`) and `domain` filters to `POST /v1/search` and returns hit `cluster` / `domain` metadata alongside `xrefId` and `sourceUri`.
 * **User Intention (Non-Negotiable):** Editing a board, card, diagram, or lecture transcript must update cross-references across the sibling apps without duplicate Anki cards, broken deep links, or silent overwrite conflicts.
 * **Visual / UI Behavior:** Sidebar actions push the current board to the ecosystem, search the RAG index, or hand a context bundle to DeepTutor. Incoming `gaussboard://` links open the referenced object directly, and the CLI supports inspect, Markdown export, and Canvas export with JSON output before any window is created.
 * **Verified By:** `node --test test/ecosystem-bridges.test.mjs`
@@ -62,6 +62,7 @@ Connects GaussBoard to the central RAG Manager, Obsidian, the Mermaid Manager, D
   * `src/js/core/pentagram-sync.js :: buildBoardSyncBundle`
   * `src/js/core/anki.js :: syncBoardToAnki`
   * `electron/rag-bridge.cjs :: postRagIngestEvent`
+  * `electron/rag-bridge.cjs :: searchRagEcosystem`
   * `electron/triarchy-bridge.cjs :: syncToObsidianVault`
   * `electron/triarchy-bridge.cjs :: parseGaussBoardDeepLink`
   * `electron/cli-export.cjs :: runCli`

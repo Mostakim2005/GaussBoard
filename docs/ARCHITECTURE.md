@@ -181,6 +181,7 @@ Modular Electron IPC companions for shared-library resolution, Mermaid Manager r
   * `electron/triarchy-bridge.cjs :: parseGaussBoardDeepLink`
   * `electron/cli-export.cjs :: runCli`
   * `electron/rag-bridge.cjs :: postRagIngestEvent`
+  * `electron/rag-bridge.cjs :: searchRagEcosystem`
   * `electron/spice-bridge.cjs :: getSpiceRuntimeStatus`
 
 ## 4. End-to-End Feature Flows
