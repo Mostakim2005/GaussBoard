@@ -2,6 +2,8 @@
 > Inherits universal operating rules, tool routing, security boundaries, and delivery workflow from global `AGENTS.md`. Do not duplicate those rules here.
 
 ## 1. Run & Recover
+- **Health & Diagnostics:** `.\doctor.bat` (or `.\doctor.bat --json`, `.\doctor.bat --smoke`)
+- **Full Runbook & CLI Guide:** `docs/RUNBOOK.md`
 - **Active feature smoke:** `npm run smoke:new` (24/24 capabilities)
 - **I18n parity check:** `node scripts/i18n-check.js` (7 locales, 2,480 keys)
 - **Unit & security tests:** `node --test test/*.test.mjs test/path-security.test.cjs test/storage-location.test.js test/android-*.test.js`
@@ -30,8 +32,8 @@
 - `electron/` — CommonJS IPC companions (`global-resources`, `library-manager`, `mermaid-bridge`, `cas-sympy`, `media-bridge`, `triarchy-bridge`, `cli-export`, `spice-bridge`, `rag-bridge`).
 - `src/js/core/` — engine modules; `src/js/ui/` — dialogs/panels/HUD; `src/js/platform/` — desktop/web/android adapters; `src/js/importers/` — PDF/PPTX readers; `src/vendor/`, `src/locales/`.
 - `sync/` — offline LAN handoff (`protocol`, `node`, `firewall`, `desktop`).
-- `scripts/` — smoke runner, i18n parity/extraction, web build, `validate-repo.py`, `report-ci-failure.py`.
-- `docs/` — Plain Markdown suite (`PRODUCT.md`, `ARCHITECTURE.md`, `DECISIONS_AND_TRAPS.md`, `modules/implementation-plan.md`, `modules/ee-and-stem-engines.md`, `modules/drafting-and-ink-tools.md`, `modules/documents-and-knowledge.md`, `modules/rendering-and-gestures.md`, `modules/extension-recipes.md`, `modules/decision-history.md`, `releases/ANDROID_READINESS.md`).
+- `scripts/` — smoke runner, i18n parity/extraction, web build, `doctor.py`, `validate-repo.py`, `report-ci-failure.py`.
+- `docs/` — Plain Markdown suite (`PRODUCT.md`, `ARCHITECTURE.md`, `DECISIONS_AND_TRAPS.md`, `RUNBOOK.md`, `modules/implementation-plan.md`, `modules/ee-and-stem-engines.md`, `modules/drafting-and-ink-tools.md`, `modules/documents-and-knowledge.md`, `modules/rendering-and-gestures.md`, `modules/extension-recipes.md`, `modules/decision-history.md`, `releases/ANDROID_READINESS.md`).
 - `preview/` — on-demand HTML visual previews (never inside `docs/`).
 - `android/` — Kotlin + Jetpack Compose shell.
 
