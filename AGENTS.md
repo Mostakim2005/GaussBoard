@@ -8,7 +8,7 @@
 - **I18n parity check:** `node scripts/i18n-check.js` (7 locales, 2,480 keys)
 - **Unit & security tests:** `node --test test/*.test.mjs test/path-security.test.cjs test/storage-location.test.js test/android-*.test.js`
 - **Structure & Doc Parity:** `python scripts/validate-repo.py`.
-- **Doc Impact Check:** `python "%USERPROFILE%\.agent-templates\skills\repo-sync\scripts\doc_graph.py" impact --git-diff .`
+- **Doc Impact Check:** `python "%USERPROFILE%\.agent-framework\skills\repo-sync\scripts\doc_graph.py" impact --git-diff .`
 
 ## 2. Repository Identity & Stack
 - **Project Name:** GaussBoard
