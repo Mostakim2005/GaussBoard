@@ -1299,6 +1299,10 @@ export function setPaintBand(box) { paintBand = box ? { ...box } : null; }
 /** How many page shadows a band paint has skipped - for the tests. */
 export const bandStats = { shadowSkips: 0, off: false };
 
+export const sharpCanvases = new WeakSet();
+let sharpPainter = null;
+export function setSharpPainter(fn) { sharpPainter = typeof fn === 'function' ? fn : null; }
+
 export function drawImage(ctx, o, onload) {
   const img = getImage(o.src, onload);
   // the band being repainted, when it lies wholly inside this page: its shadow is nowhere near
@@ -1332,6 +1336,7 @@ export function drawImage(ctx, o, onload) {
       ctx.drawImage(img, sx, sy, sw, sh, o.x, o.y, o.w, o.h);
     } else {
       ctx.drawImage(img, o.x, o.y, o.w, o.h);
+      if (sharpPainter && o.pdf && sharpCanvases.has(ctx.canvas)) { try { sharpPainter(ctx, o, img, onload); } catch { /* keep raster fallback */ } }
     }
   } else if (o.missing) {
     ctx.fillStyle = '#faf9f8';

@@ -23,7 +23,7 @@ Audited the release against live source rather than trusting dossier status clai
   * `src/js/core/ink.js :: inkPath`
 
 ### Upstream Commit Classification And Triage
-Sorted every upstream commit into strict safety tiers — merge the safe ones, quarantine the risky ones on a side branch, and explicitly prohibit the two that collide with replay and timestamps.
+Sorted every upstream commit into strict safety tiers — merge the safe ones, quarantine the risky ones on a side branch, and explicitly prohibit the two that collide with replay and timestamps. Ongoing commit-by-commit audits and watermarks are tracked in `docs/UPSTREAM_SYNC.md`.
 * **Decision Maker:** Human - Project Owner
 * **Options Considered:**
   * **Rejected:** A blind upstream merge. It conflicted across package metadata, the app entry, and the tool engine, and would have wiped the EE tools, circuit simulation and audio replay.

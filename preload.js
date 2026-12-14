@@ -229,6 +229,8 @@ contextBridge.exposeInMainWorld('board', {
     list: () => ipcRenderer.invoke('boards:list'),
     load: (id) => ipcRenderer.invoke('boards:load', id),
     save: (b) => ipcRenderer.invoke('boards:save', b),
+    savePart: (token, text) => ipcRenderer.invoke('boards:savePart', token, text),
+    saveParts: (b) => ipcRenderer.invoke('boards:saveParts', b),
     remove: (id) => ipcRenderer.invoke('boards:delete', id),
     last: () => ipcRenderer.invoke('boards:last'),
     setLast: (id) => ipcRenderer.invoke('boards:setLast', id),
@@ -292,6 +294,7 @@ contextBridge.exposeInMainWorld('board', {
     answer: (ticket, outcome) => ipcRenderer.invoke('sync:answer', { ticket, outcome })
   },
 
+  recognizeInk: (request) => ipcRenderer.invoke('ink:recognize', request),
   importToPdf: (filePath, opts) => ipcRenderer.invoke('import:toPdf', filePath, opts || {}),
   // this importer takes a fixed-up copy of a deck as bytes, and can be asked to use Microsoft Office
   importTakesBytes: true,

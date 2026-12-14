@@ -162,6 +162,8 @@ export function createAndroidAdapter(native = window.GazBoardNative) {
     // The page paints itself; the status bar and the navigation bar are
     // Android's and have to be told which theme is on screen.
     setTheme: (want) => call('theme:set', want),
+    recognizeInk: (request) => guarded('ink:recognize', request),
+    downloadInkModel: (request) => guarded('ink:download', request),
     background: () => call('app:background'),
     boards: {
       list: () => call('boards:list'),

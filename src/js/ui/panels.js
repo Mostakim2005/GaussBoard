@@ -9,6 +9,7 @@ import { PAPER, paperForPage } from './pdfdialog.js';
 import { exportBoards } from '../board-export.js';
 import { BOARD_COLORS, PATTERNS } from './palettes.js';
 import { inkTrailSupported } from '../core/inktrail.js';
+import { inkReaderAvailable, INK_LANGS } from '../handwriting.js';
 import { setInkEngine } from '../core/ink.js';
 import { PATTERN_SPACINGS, staffLayout } from '../core/render.js';
 import { todayStamp } from '../core/pages.js';
@@ -1345,6 +1346,18 @@ export function createPanels(app) {
    * one language, and building them all again is exactly what a reload does.
    * The board is saved first, so nothing is lost on the way.
    */
+  function handwritingPicker() {
+    const sel = h('select', { class: 'lang-select', 'aria-label': t('Handwriting language') });
+    const now = app.settings.handwritingLang || 'auto';
+    const opts = [['auto', t('Same as the app')], ...LANGUAGES.filter((l) => INK_LANGS[l.code]).map((l) => [l.code, l.name])];
+    for (const [code, name] of opts) {
+      const o = h('option', { value: code }, name);
+      if (code === now) o.selected = true;
+      sel.appendChild(o);
+    }
+    sel.addEventListener('change', () => { app.settings.handwritingLang = sel.value; app.saveSettings(); });
+    return sel;
+  }
   function languagePicker() {
     const sel = h('select', { class: 'lang-select', 'aria-label': t('Language') });
     const now = app.settings.language || 'auto';
@@ -1775,6 +1788,8 @@ export function createPanels(app) {
             t('How long the laser pointer trail lingers on screen before melting away.')),
           row(t('Hold the pen still for menus'), mkToggle(() => s.penHold !== false, (v) => { s.penHold = v; app.interaction.cancelHold(); }),
             t("On (default): holding the pen still on the board opens the menu, and on an object picks it up. Off: the pen only ever writes, so filling in small shapes never opens a menu. Use the pen's side button or the selection bar for menus instead. A finger keeps press-and-hold either way.")),
+          inkReaderAvailable(app) ? row(t('Handwriting language'), handwritingPicker(),
+            t('The language "Convert to text" reads your handwriting in. Lasso some ink, then choose Convert to text from its menu. Your writing is read on this device and never sent anywhere.')) : null,
           row(t('Ruler snapping'), mkToggle(() => app.ruler.snap, (v) => (app.ruler.snap = v))),
           row(t('Snap move & resize to grid'), mkToggle(() => s.snapToGrid === true, (v) => (s.snapToGrid = v)),
             t('Align dragged and resized items onto canvas grid intervals (hold Alt to bypass).')),
@@ -1885,6 +1900,8 @@ export function createPanels(app) {
           window.board?.importTakesBytes ? row(t('Animated slides come in after the last click'), mkToggle(() => s.slidesFinalLook !== false, (v) => { s.slidesFinalLook = v; app.saveSettings(); }),
             t('On (default): each slide comes in the way it looks once every click is done — what fades out is gone, what moves is where it stops, what grows is full size. Off: the slide as it is before the first click, with everything on it at once.'))
             : null,
+          row(t('Sharp document pages when zoomed in'), mkToggle(() => s.sharpPdf !== false, (v) => { s.sharpPdf = v; app.saveSettings(); app.surface.repaintAll(); }),
+            t('On (default): zoom into an imported PDF, Word or PowerPoint page and its text and lines are drawn again from the document itself, so they stay crisp at any size. Off: the page is the picture taken when it was imported, as before.')),
           // Windows desktop only: Office is driven through Windows itself, so elsewhere the switch would do nothing.
           (window.board?.importTakesBytes && /Windows/i.test(navigator.userAgent || '')) || window.__gazboardShowOfficeRow === true
             ? row(t('Import with Microsoft Office (beta)'), mkToggle(() => s.officeImport === true, (v) => { s.officeImport = v; app.saveSettings(); }),

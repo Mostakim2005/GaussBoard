@@ -140,6 +140,8 @@ dependencies {
   implementation("androidx.activity:activity-ktx:1.10.1")
   implementation("androidx.core:core-ktx:1.16.0")
   implementation("androidx.webkit:webkit:1.14.0")
+  implementation("com.google.mlkit:digital-ink-recognition:18.1.0")
+  implementation("androidx.fragment:fragment-ktx:1.8.5")
   androidTestImplementation("androidx.test:runner:1.6.2")
   androidTestImplementation("androidx.test:rules:1.6.1")
   androidTestImplementation("androidx.test.ext:junit:1.2.1")

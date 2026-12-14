@@ -22,7 +22,7 @@ import { boundsOf } from '../core/store.js';
 // picture is made from the first slice; at this size nobody can tell.
 const MAX_OBJECTS = 3000;
 
-function paint(objects, w, h, onload, { bg = '#ffffff', dpr = 2, type } = {}) {
+function prepare(objects, w, h, { bg = '#ffffff', dpr = 2, type } = {}) {
   const c = document.createElement('canvas');
   c.width = w * dpr; c.height = h * dpr;
   const ctx = c.getContext('2d');
@@ -33,7 +33,7 @@ function paint(objects, w, h, onload, { bg = '#ffffff', dpr = 2, type } = {}) {
   const list = (Array.isArray(objects) ? objects : [])
     .filter((o) => o && !o.hidden)
     .slice(0, MAX_OBJECTS);
-  if (!list.length) return out();
+  if (!list.length) return { out, list: [] };
 
   let box = null;
   for (const o of list) {
@@ -46,17 +46,20 @@ function paint(objects, w, h, onload, { bg = '#ffffff', dpr = 2, type } = {}) {
       h: Math.max(box.y + box.h, b.y + b.h) - Math.min(box.y, b.y)
     } : { ...b };
   }
-  if (!box || box.w <= 0 || box.h <= 0) return out();
+  if (!box || box.w <= 0 || box.h <= 0) return { out, list: [] };
 
   const pad = 8 * dpr;
-  // Capped at 1: a single small scribble is shown at the size it was drawn,
-  // sitting in the middle of an otherwise empty board - which is the truth
-  // about it - rather than magnified until it fills the frame and looks like
-  // a finished piece of work.
   const s = Math.min(1, (c.width - pad * 2) / box.w, (c.height - pad * 2) / box.h);
-  ctx.setTransform(s, 0, 0, s,
+  const place = () => ctx.setTransform(s, 0, 0, s,
     (c.width - box.w * s) / 2 - box.x * s,
     (c.height - box.h * s) / 2 - box.y * s);
+  return { out, list, ctx, place };
+}
+
+function paint(objects, w, h, onload, opts) {
+  const { out, list, ctx, place } = prepare(objects, w, h, opts);
+  if (!list.length) return out();
+  place();
   for (const o of list) {
     try { drawObject(ctx, o, onload); } catch { /* one bad object is not a broken dialog */ }
   }
@@ -107,4 +110,34 @@ export function boardPicture(objects, background, w = 240, h = 150) {
     return paint(objects, w, h, () => {}, { bg: background && background.color, dpr: 1.5, type: 'image/webp' });
   } catch { return null; }
   finally { setDarkBoard(was); }
+}
+
+export async function boardPictureGently(objects, background, pause, sliceMs = 6, w = 240, h = 150) {
+  const opts = { bg: background && background.color, dpr: 1.5, type: 'image/webp' };
+  const was = isDarkBoard();
+  try {
+    setDarkBoard(false);
+    let job;
+    try { job = prepare(objects, w, h, opts); } finally { setDarkBoard(was); }
+    const { out, list, ctx, place } = job;
+    if (!list.length) return out();
+    let i = 0;
+    while (i < list.length) {
+      const t0 = performance.now();
+      const dark = isDarkBoard();
+      setDarkBoard(false);
+      try {
+        place();
+        do {
+          const end = Math.min(list.length, i + 40);
+          for (; i < end; i++) {
+            try { drawObject(ctx, list[i], () => {}); } catch { /* one bad object is not a lost picture */ }
+          }
+          try { ctx.getImageData(0, 0, 1, 1); } catch { /* fallback to single-pass readback */ }
+        } while (i < list.length && performance.now() - t0 < sliceMs);
+      } finally { setDarkBoard(dark); }
+      if (i < list.length) await pause();
+    }
+    return out();
+  } catch { return null; }
 }

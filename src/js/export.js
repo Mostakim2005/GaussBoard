@@ -4,13 +4,14 @@ import { worldBounds, tableDim } from './core/store.js';
 import { pageRects } from './core/pages.js';
 import { wrapText, boxesIntersect } from './core/util.js';
 import { objectRuns, layoutRich, effective, needsRich, chipColours, chipPad } from './core/richtext.js';
-import { layoutPages } from './ui/pdfdialog.js';
+import { layoutPages, PAPER } from './ui/pdfdialog.js';
 import { FONT, faceOf, CURTAIN_COLOR, drawBoardLink, linkRectsOf, getImage, clampImageCrop, setDarkBoard, isDarkBoard, pencilDarkness, pencilWidth } from './core/render.js';
 import { refLabel, refMissing, lookupBoard } from './core/boardrefs.js';
 import { Store } from './core/store.js';
 import { useConnectorStore } from './core/connectors.js';
 import { Surface } from './core/surface.js';
 import { t } from './i18n.js';
+import { withPdfs } from './sharppdf.js';
 import { mathEntry, mathPng, hasMaths, inlineFit } from './core/maths.js';
 import { connectorSvg } from './core/connectors.js';
 import { splineSvg } from './core/splines.js';
@@ -763,7 +764,7 @@ export async function saveBoardFile(app) {
   });
   if (!filePath) return null;
 
-  const doc = exportable(app.store.toJSON({ app: 'GaussBoard', version: 1 }));
+  const doc = await withPdfs(exportable(app.store.toJSON({ app: 'GaussBoard', version: 1 })));
   const hasAudio = Array.isArray(doc.audioTracks) && doc.audioTracks.length > 0;
 
   if (hasAudio) {
@@ -843,3 +844,89 @@ export async function openBoardFile(app, opts = {}) {
 }
 
 export const safeName = (n) => String(n || 'board').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 80).trim() || 'board';
+
+export function printSheets(app) {
+  const rects = pageRects(app.store.doc.pages);
+  if (rects.length) return rects.map((r) => ({ box: { ...r }, ...paperMm(r.w * MM_PER_PX, r.h * MM_PER_PX) }));
+  const box = exportBounds(app, 40);
+  const wide = box.w > box.h;
+  const wMm = wide ? 297 : 210, hMm = wide ? 210 : 297;
+  return [{ box, wMm, hMm, fit: true }];
+}
+
+function paperMm(wMm, hMm) {
+  for (const p of PAPER) {
+    if (!p.w) continue;
+    if (Math.abs(wMm - p.w) < 0.6 && Math.abs(hMm - p.h) < 0.6) return { wMm: p.w, hMm: p.h };
+    if (Math.abs(wMm - p.h) < 0.6 && Math.abs(hMm - p.w) < 0.6) return { wMm: p.h, hMm: p.w };
+  }
+  return { wMm, hMm };
+}
+
+let printing = null;
+
+export async function printBoard(app, { print = () => window.print() } = {}) {
+  if (printing) return printing;
+  printing = (async () => {
+    await app.mathsReady?.();
+    const sheets = printSheets(app);
+    const progress = sheets.length > 1 ? app.showProgress(t('Getting it ready to print'), t('{n} of {total} pages', { n: 0, total: sheets.length })) : null;
+    const urls = [];
+    const layer = document.createElement('div');
+    layer.id = 'printSheets';
+    const first = sheets[0];
+    const style = document.createElement('style');
+    style.textContent = `
+      #printSheets{display:none}
+      @media print{
+        @page{size:${first.wMm.toFixed(2)}mm ${first.hMm.toFixed(2)}mm;margin:0}
+        html,body{background:#fff!important;height:auto!important;overflow:visible!important}
+        body>*:not(#printSheets){display:none!important}
+        #printSheets{display:block}
+        #printSheets .sheet{width:${first.wMm.toFixed(2)}mm;height:${first.hMm.toFixed(2)}mm;display:flex;align-items:center;justify-content:center;overflow:hidden;break-after:page;page-break-after:always}
+        #printSheets .sheet:last-child{break-after:auto;page-break-after:auto}
+        #printSheets img{display:block;max-width:100%;max-height:100%}
+      }`;
+    try {
+      for (let i = 0; i < sheets.length; i++) {
+        const sh = sheets[i];
+        const inner = sh.fit ? { w: sh.wMm - 20, h: sh.hMm - 20 } : { w: sh.wMm, h: sh.hMm };
+        const mmPerUnit = Math.min(inner.w / sh.box.w, inner.h / sh.box.h);
+        const longest = Math.max(sh.box.w, sh.box.h);
+        let q = (300 / 25.4) * mmPerUnit;
+        q = Math.max(1, Math.min(q, 7000 / longest));
+        const canvas = app.surface.renderTo(sh.box, q, true);
+        const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
+        canvas.width = canvas.height = 0;
+        const url = URL.createObjectURL(blob);
+        urls.push(url);
+        const page = document.createElement('div');
+        page.className = 'sheet';
+        const img = new Image();
+        img.src = url;
+        img.style.width = (sh.fit ? sh.box.w * mmPerUnit : sh.wMm).toFixed(2) + 'mm';
+        img.style.height = (sh.fit ? sh.box.h * mmPerUnit : sh.hMm).toFixed(2) + 'mm';
+        page.appendChild(img);
+        layer.appendChild(page);
+        await img.decode().catch(() => {});
+        progress?.update((i + 1) / sheets.length, t('{n} of {total} pages', { n: i + 1, total: sheets.length }));
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    } finally { progress?.close?.(); }
+    document.head.appendChild(style);
+    document.body.appendChild(layer);
+    const done = () => {
+      layer.remove(); style.remove();
+      for (const u of urls) URL.revokeObjectURL(u);
+    };
+    try { await print(); } finally {
+      let cleaned = false;
+      const clean = () => { if (!cleaned) { cleaned = true; done(); } };
+      window.addEventListener('afterprint', clean, { once: true });
+      setTimeout(clean, 60000);
+      if (!window.matchMedia || !matchMedia('print').matches) setTimeout(clean, 1500);
+    }
+    return { sheets: sheets.length };
+  })();
+  try { return await printing; } finally { printing = null; }
+}

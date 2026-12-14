@@ -34,8 +34,11 @@ import { showContextMenu, updateSelectionBar } from './ui/contextmenu.js';
 import { closePopover, popoverOpen, openPopover, h } from './ui/popover.js';
 import { icon } from './ui/icons.js';
 import { PENS, penById, rememberPen, heldPenId, FONTS } from './ui/palettes.js';
-import { exportPng, exportSvg, exportPdf, saveBoardFile, openBoardFile, exportable } from './export.js';
-import { boardThumb, boardPicture } from './ui/thumb.js';
+import { exportPng, exportSvg, exportPdf, saveBoardFile, openBoardFile, exportable, printBoard } from './export.js';
+import { boardThumb, boardPicture, boardPictureGently } from './ui/thumb.js';
+import { initSharpPdf, forgetDrawings, adoptPdfs, filePdfs } from './sharppdf.js';
+import { convertInkToText } from './handwriting.js';
+import { stringifyGently, pause as gentlePause, SLICE_MS } from './core/gentle.js';
 import {
   pickAndInsertDocument, pickAndInsertImage, pickAndInsertAudio, insertDocument,
   insertImagesFromPaths, insertImageFiles, insertVideoFromPath, clipboardFileName, dropOrigin, isImagePath, isDocPath, isVideoPath
@@ -109,7 +112,7 @@ export const DEFAULT_SETTINGS = {
   graphPhysics: true, showExcerptTethers: true, autoExportMarkdownSidecar: false,
   showGroupOutlines: true, showTabBar: true,
   sidebarRibbonVisible: false, sidebarRibbonPosition: 'left', sidebarRibbonStyle: 'glassmorphism', sidebarRibbonCategory: 'circuits',
-  edgePan: true, importQuality: 2, lowLatencyInk: false, inkTrail: false, drawAhead: false, boardsPage: true, mathSize: 36, officeImport: false, slidesFinalLook: true, patternSpacing: 40, pageDate: true, pageStrip: false, penHold: true, laserColor: '#ff2d2d',
+  edgePan: true, importQuality: 2, sharpPdf: true, lowLatencyInk: false, inkTrail: false, drawAhead: false, boardsPage: true, mathSize: 36, officeImport: false, slidesFinalLook: true, patternSpacing: 40, pageDate: true, pageStrip: false, penHold: true, laserColor: '#ff2d2d',
   penOpacityEnabled: false, penOpacity: 1, laserTrailDuration: 520, boardLinkThumb: true,
   brushColor: '#201f1e', brushWidth: 8, brushOpacity: 0.9, brushSoftness: 'medium', brushVelocityThinning: true,
   fountainColor: '#002050', fountainWidth: 4, fountainSlant: 45, fountainFlex: 'normal',
@@ -150,6 +153,7 @@ export const DEFAULT_SETTINGS = {
   nibOnTouch: false,
   // Draw a soft glow under a hovering or writing pen too, so screen recordings show where the pen is.
   recordPointer: false,
+  handwritingLang: 'auto',
   // A short two-note chime when a board starts arriving. On by default: the
   // thing it prevents is being halfway through a sentence when an "accept
   // this board?" dialog appears out of nowhere. See showReceiving().
@@ -270,8 +274,11 @@ class App {
     this.applyTheme();
     this.surface = new Surface(document.getElementById('c'), this.store, {
       app: this,
-      lowLatency: !!this.settings.lowLatencyInk
+      lowLatency: !!this.settings.lowLatencyInk,
+      sharp: true
     });
+    initSharpPdf({ isOn: () => this.settings.sharpPdf !== false, repaint: () => this.surface.repaintAll() });
+    this.store.subscribe((why) => { if (why === 'load') forgetDrawings(); });
     this.surface.showGroupOutlines = this.settings.showGroupOutlines !== false;
     // Windows paints the last sliver of pen ink itself when this is on. Off
     // by default while it is an experiment; see inktrail.js.
@@ -584,12 +591,17 @@ class App {
   /** True while a pointer gesture is mid-flight. Reads one flag; never the board. */
   gestureInFlight() { return !!(this.interaction && this.interaction.action); }
 
+  canPrint() {
+    return typeof window !== 'undefined' && typeof window.print === 'function' && window.board?.platform !== 'android';
+  }
+
   /** Write now, and remember what it cost so the next pause can be sized to it. */
   runSave() {
     clearTimeout(this._saveTimer);
     const t = performance.now();
-    return Promise.resolve(this.persist()).finally(() => {
-      this._saveCost = performance.now() - t;
+    this._saveWork = null;
+    return Promise.resolve(this.persist({ gentle: true })).finally(() => {
+      this._saveCost = this._saveWork != null ? this._saveWork : performance.now() - t;
       this._lastSaveAt = performance.now();
     });
   }
@@ -633,8 +645,10 @@ class App {
     return write.finally(() => { if (this._persistInFlight === write) this._persistInFlight = null; });
   }
 
-  async _persistNow({ force = false } = {}) {
+  async _persistNow({ force = false, gentle = false } = {}) {
     if (!force && this.unsavedNew && !this.store.objects.length) return;
+    const revAtStart = this.store.rev;
+    const step = gentlePause;
     // The board being saved. Everything below the first await may run after another board has
     // been opened; what this save then says about "the open board" would be about the wrong one.
     const savingId = this.store.doc.id;
@@ -657,10 +671,36 @@ class App {
     // a link to a board made since the list was last read would show as missing in the picture
     if (linkedRefs(this.store.objects).some((r) => !lookupBoard(r))) await this.refreshBoardDirectory();
     // the picture is of what is on screen, so only while that is still this board
-    const pic = this.store.doc.id === savingId ? this.boardPictureFor(force) : null;
-    if (pic) doc.thumb = pic;
-    await window.board.boards.save({ id: doc.id, json: JSON.stringify(doc) });
+    let pic = null, json, chunks = null;
+    if (gentle) {
+      let work = 0;
+      if (this.store.doc.id === savingId) {
+        const t = performance.now();
+        pic = await this.boardPictureGently(step);
+        work += this._picWork != null ? this._picWork : performance.now() - t;
+      }
+      if (pic) doc.thumb = pic;
+      const inPieces = typeof window.board.boards.savePart === 'function' && typeof window.board.boards.saveParts === 'function';
+      const r = await stringifyGently(doc, { step, chunked: inPieces });
+      if (inPieces && r.chunks.length > 1) chunks = r.chunks;
+      else json = inPieces ? r.chunks.join('') : r.json;
+      this._saveWork = work + r.work;
+    } else {
+      pic = this.store.doc.id === savingId ? this.boardPictureFor(force) : null;
+      if (pic) doc.thumb = pic;
+      json = JSON.stringify(doc);
+    }
+    if (chunks) await this.savePieces(doc.id, chunks, step);
+    else await window.board.boards.save({ id: doc.id, json });
     if (this.store.doc.id !== savingId) return;   // saved; the board now open is not this one
+    if (gentle && (this.gestureInFlight() || this.store.rev !== revAtStart)) {
+      this.joinRecentOnceUsed();
+      this.unsavedNew = false;
+      try { localStorage.setItem('gazboard.lastBoard', this.store.doc.id); } catch {}
+      this._unsaved = true;
+      if (this.settings.autosave) this.autosave();
+      return;
+    }
     this.joinRecentOnceUsed();
     this.unsavedNew = false;
     this._unsaved = false;
@@ -700,6 +740,35 @@ class App {
    * is a different one. In between, the last picture is saved again as it is,
    * so a save never drops it.
    */
+  async savePieces(id, chunks, step) {
+    const token = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2);
+    let ok = true;
+    try {
+      for (let i = 0; i < chunks.length && ok; i++) {
+        ok = (await window.board.boards.savePart(token, chunks[i])) === true;
+        if (ok && i + 1 < chunks.length) await step();
+      }
+      if (ok) ok = (await window.board.boards.saveParts({ id, token, count: chunks.length })) === true;
+    } catch { ok = false; }
+    if (!ok) await window.board.boards.save({ id, json: chunks.join('') });
+  }
+
+  async boardPictureGently(step) {
+    this._picWork = null;
+    const id = this.store.doc.id, rev = this.store.rev, now = Date.now();
+    const p = this._pic;
+    if (p && p.id === id && (p.rev === rev || now - p.at < 15000)) return p.url;
+    let work = 0, t0 = performance.now();
+    const timed = async () => { work += performance.now() - t0; await step(); t0 = performance.now(); };
+    const url = await boardPictureGently(this.store.objects, this.store.doc.background, timed, SLICE_MS);
+    work += performance.now() - t0;
+    this._picWork = work;
+    if (this.store.doc.id !== id) return null;
+    if (!url) return p && p.id === id ? p.url : null;
+    this._pic = { id, rev, at: now, url };
+    return url;
+  }
+
   boardPictureFor(force = false) {
     const id = this.store.doc.id, rev = this.store.rev, now = Date.now();
     const p = this._pic;
@@ -726,6 +795,7 @@ class App {
    */
   async externaliseAssets(doc) {
     if (!doc || !Array.isArray(doc.objects) || !window.board.assets) return doc;
+    try { doc = await filePdfs(doc, { live: (id) => this.store.get(id) }); } catch { /* pages remain pictures */ }
 
     /*
      * An assetId proves the picture was filed once, SOMEWHERE. It does not
@@ -1034,6 +1104,8 @@ class App {
       clearTimeout(this._saveTimer);
       this._unsaved = false;
       try { await this._persistInFlight; } catch { /* it failed: nothing to bring back */ }
+      clearTimeout(this._saveTimer);
+      this._unsaved = false;
     }
     // the blank board that takes an open board's place goes where that board was: somebody working
     // in CSE221 who deletes a board and starts writing again is still working in CSE221
@@ -1165,7 +1237,7 @@ class App {
     // A board asked for by name is what the person wants to see: the My boards
     // page, if it is up, steps aside for it.
     if (!opts.startup && this.panels?.page) this.panels.close();
-    data = await this.resolveAssets(data);
+    data = adoptPdfs(await this.resolveAssets(data));
     if (loadGen !== this._loadGen) return;
     this.store.load(data);
     pruneImageCache(new Set(this.store.list().filter((o) => o && o.src).map((o) => o.src)));
@@ -2863,8 +2935,14 @@ class App {
       case 'export.video': exportVideoFile(this); break;
       case 'edit.copyPicture': this.copyAsPicture(); break;
       case 'edit.copyText': this.copyText(); break;
+      case 'edit.inkToText': return convertInkToText(this, { uid });
       case 'export.svg': this.exportSvgWithLinks(); break;
       case 'export.pdf': this.exportPdfWithSetup(); break;
+      case 'board.print': {
+        if (!this.canPrint()) { this.toast(t('Printing straight from GaussBoard is not available here - export a PDF and print that instead'), 'help', 5000); break; }
+        printBoard(this).catch((e) => this.toast(t('Could not print: {error}', { error: e?.message || e })));
+        break;
+      }
       case 'view.fitPage': this.fitToPage(this.currentPageIndex()); break;
       case 'view.fitAllPages': this.fitToAllPages(); break;
       case 'page.add': this.addPage(); break;
@@ -2992,7 +3070,7 @@ class App {
     }
     if (r.kind !== 'set45' && r.kind !== 'set60') return;
     const tall = r.kind === 'set60' ? Math.tan(Math.PI / 6) : 1;
-    r.triBase = Math.max(120 / this.surface.cam.z, Math.min(r.length * 0.55, (v.h * 0.6) / tall, v.w * 0.6));
+    r.triBase = Math.max(120 / this.surface.cam.z, Math.min(Math.min(r.length, 1200, v.w * 0.7) * 0.55, (v.h * 0.6) / tall, v.w * 0.6));
     // hang it from a little above the middle, so the whole triangle is in view
     if (r.y + r.triBase * tall > v.y + v.h * 0.92) r.y = Math.max(v.y + v.h * 0.12, v.y + v.h * 0.92 - r.triBase * tall);
   }
@@ -3023,6 +3101,8 @@ class App {
       r.x = v.x + v.w / 2;
       r.y = v.y + v.h / 2;
       r.length = Math.min(1200, v.w * 0.7);
+      const px = Number(this.settings.rulerLengthPx);
+      if (Number.isFinite(px) && px >= 300) r.length = Math.min(20000, px / this.surface.cam.z);
       r.thickness = 78 / this.surface.cam.z;
       this.fitTriangle();
       const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;

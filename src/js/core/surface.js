@@ -1,7 +1,7 @@
 // The canvas view: sizing, the draw loop, culling, overlays.
 
 import { Camera } from './camera.js';
-import { drawBackground, drawRuling, drawObject, drawSelection, drawMemberOutline, drawLockBadge, drawGroupHint, drawLockedOutline, FONT, setDarkBoard, isDarkBoard, setPageColor, setTransparentExport, faceOf, inkPaint, setPaintBand } from './render.js';
+import { drawBackground, drawRuling, drawObject, drawSelection, drawMemberOutline, drawLockBadge, drawGroupHint, drawLockedOutline, FONT, setDarkBoard, isDarkBoard, setPageColor, setTransparentExport, faceOf, inkPaint, setPaintBand, sharpCanvases } from './render.js';
 import { worldBounds, boundsOf } from './store.js';
 import { pageRects, pageMarginRects, pageIndexForBox, pageIndexForBoxIn, stripBounds } from './pages.js';
 import { boxesIntersect, boxContains } from './util.js';
@@ -10,6 +10,8 @@ import { currentLanguage } from '../i18n.js';
 import { route as connectorRoute, midPoint } from './connectors.js';
 import { splineHandleScreenMap, splineBounds } from './splines.js';
 import { rotatePoint } from './util.js';
+
+function sharpen(owner, c) { if (owner && owner.sharp === true && c) sharpCanvases.add(c); return c; }
 
 export class Surface {
   /**
@@ -29,6 +31,8 @@ export class Surface {
     this._ephemeral = !!opts.ephemeral;
     this.ctx = canvas.getContext('2d', { alpha: false, desynchronized: !!opts.lowLatency });
     this.store = store;
+    this.sharp = !!opts.sharp;
+    if (this.sharp) sharpCanvases.add(canvas);
     this.cam = new Camera();
     this.dpr = this._ephemeral ? 1 : Math.min(window.devicePixelRatio || 1, 2.5);
     this.width = 0; this.height = 0;
@@ -408,7 +412,7 @@ export class Surface {
       JSON.stringify(bg), JSON.stringify(pages)].join('|');
     let p = this._paper;
     if (!p || p.key !== key) {
-      const c = (p && p.canvas) || document.createElement('canvas');
+      const c = (p && p.canvas) || sharpen(this, document.createElement('canvas'));
       if (c.width !== bw || c.height !== bh) { c.width = bw; c.height = bh; }
       const g = c.getContext('2d', { alpha: false });
       g.setTransform(d, 0, 0, d, 0, 0);
@@ -688,8 +692,7 @@ export class Surface {
 
     // If a completed frozen copy matches current camera & doc revision, blit directly
     if (this._ink && this._ink.key === key) {
-      this.screenTransform(ctx);
-      ctx.drawImage(this._ink.canvas, 0, 0, w, h);
+      this._blitFrozen(ctx);
     } else {
       const bw = Math.max(1, Math.round(w * this.dpr));
       const bh = Math.max(1, Math.round(h * this.dpr));
@@ -700,7 +703,7 @@ export class Surface {
           || this._build.canvas.width !== bw || this._build.canvas.height !== bh) {
 
         if (!this._buildCanvas || this._buildCanvas.width !== bw || this._buildCanvas.height !== bh) {
-          this._buildCanvas = document.createElement('canvas');
+          this._buildCanvas = sharpen(this, document.createElement('canvas'));
           this._buildCanvas.width = bw;
           this._buildCanvas.height = bh;
         }
@@ -748,7 +751,7 @@ export class Surface {
         // Build completed: promote to _inkCanvas
         let c = this._inkCanvas;
         if (!c || c.width !== bw || c.height !== bh) {
-          c = document.createElement('canvas');
+          c = sharpen(this, document.createElement('canvas'));
           c.width = bw; c.height = bh;
           this._inkCanvas = c;
         }
@@ -810,6 +813,14 @@ export class Surface {
     return true;
   }
 
+  _blitFrozen(ctx) {
+    // Both canvases already have the same rounded device-pixel dimensions.
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(this._ink.canvas, 0, 0);
+    ctx.restore();
+  }
+
   /** Paint the scene into an offscreen buffer we can blit while inking. */
   _freezeScene(key) {
     const bw = Math.max(1, Math.round(this.width * this.dpr));
@@ -826,7 +837,7 @@ export class Surface {
      */
     let c = this._inkCanvas;
     if (!c || c.width !== bw || c.height !== bh) {
-      c = document.createElement('canvas');
+      c = sharpen(this, document.createElement('canvas'));
       c.width = bw; c.height = bh;
       this._inkCanvas = c;
     }
@@ -863,12 +874,11 @@ export class Surface {
 
     let dst = this._inkSpare;
     if (!dst || dst.width !== bw || dst.height !== bh) {
-      dst = document.createElement('canvas');
+      dst = sharpen(this, document.createElement('canvas'));
       dst.width = bw; dst.height = bh;
     }
     const g = dst.getContext('2d', { alpha: false });
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.imageSmoothingEnabled = false;
     g.drawImage(prev.canvas, dx, dy);
 
     const z = this.cam.z;
@@ -981,7 +991,7 @@ export class Surface {
     const W = ctx.canvas.width, H = ctx.canvas.height;
     let layer = this._ghostLayer;
     if (!layer || layer.width !== W || layer.height !== H) {
-      layer = this._ghostLayer = document.createElement('canvas');
+      layer = this._ghostLayer = sharpen(this, document.createElement('canvas'));
       layer.width = W; layer.height = H;
     }
     const g = layer.getContext('2d');
@@ -1072,8 +1082,8 @@ export class Surface {
     if (isReplay) {
       const key = this.freezeKey();
       if (!this._ink || this._ink.key !== key) this._ink = this._freezeScene(key);
+      this._blitFrozen(ctx);
       this.screenTransform();
-      ctx.drawImage(this._ink.canvas, 0, 0, w, h);
       this.drawReplaySession(ctx);
       // Keep a live replay-synchronized stroke visible while the user has
       // explicitly switched back to Writing mode during playback.
@@ -1090,8 +1100,8 @@ export class Surface {
           if (this._ink && this._ink.slid && this._ink.key === this.freezeKey()) { this._ink = null; this.invalidate(); }
         }, 300);
       }
+      this._blitFrozen(ctx);
       this.screenTransform();
-      ctx.drawImage(this._ink.canvas, 0, 0, w, h);
       if (this.ghosts.length) this._drawGhosts(ctx);
       if (this.wet) this._drawWet(ctx);
     } else if (this._bandOnly && this._band && this._painted && !this.showsGreeting() && !this._fades.size) {
@@ -1124,8 +1134,7 @@ export class Surface {
        * store and moves the revision. If the key still matches, the copy is
        * this board, and blitting it is the same picture as painting it.
        */
-      this.screenTransform();
-      ctx.drawImage(this._ink.canvas, 0, 0, w, h);
+      this._blitFrozen(ctx);
       this._painted = true;
     } else if (this._slideFrozen()) {
       // Only the camera's x/y moved: the old copy was shifted and only the

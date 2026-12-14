@@ -316,6 +316,9 @@ export class TextEditor {
       e.stopPropagation();
       if (this.mention?.open && !e.isComposing && this.mention.key(e)) { e.preventDefault(); return; }
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'V' || e.key === 'v')) this._plainPaste = true;
+      const fmt = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && { KeyB: 'bold', KeyI: 'italic', KeyU: 'underline' }[e.code];
+      if (fmt) { e.preventDefault(); this.format(fmt); updateSelectionBar(app, true); return; }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'KeyP') { e.preventDefault(); this.commit(); app.command('board.print'); return; }
       if (e.key === 'F2') {
         e.preventDefault();
         this.toggleLivePreview();

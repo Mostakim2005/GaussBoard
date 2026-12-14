@@ -100,6 +100,9 @@ function newestRelease(payload) {
   return best;
 }
 module.exports.newestRelease = newestRelease;
+const { INK_SCRIPT, readHandwriting } = require('./electron/handwriting-win.cjs');
+module.exports.INK_SCRIPT = INK_SCRIPT;
+module.exports.readHandwriting = readHandwriting;
 
 // Smoke runs use a throwaway profile so tests never see (or clobber) real boards.
 // GAZBOARD_USER_DATA points the whole profile somewhere else and is kept between
@@ -394,6 +397,30 @@ function decodeDataUrl(url) {
 }
 
 let writeSequence = 0;
+async function writeAtomicParts(file, parts) {
+  const tmp = `${file}.${process.pid}.${Date.now()}.${++writeSequence}.tmp`;
+  const fh = await fsp.open(tmp, 'w');
+  try {
+    for (const p of parts) await fh.writeFile(p, 'utf8');
+    await fh.sync();
+  } finally {
+    await fh.close().catch(() => {});
+  }
+  const RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      await fsp.rename(tmp, file);
+      return;
+    } catch (e) {
+      if (!RETRY_CODES.has(e?.code) || attempt === 4) {
+        await fsp.rm(tmp, { force: true }).catch(() => {});
+        throw e;
+      }
+      await new Promise((r) => setTimeout(r, 25 * (attempt + 1)));
+    }
+  }
+}
+
 async function writeAtomic(file, text) {
   const tmp = `${file}.${process.pid}.${Date.now()}.${++writeSequence}.tmp`;
   const fh = await fsp.open(tmp, 'w');
@@ -1769,28 +1796,55 @@ function ipc() {
       return StorageLocation.isBoardFile(raw) ? raw : null;
     } catch { return null; }
   });
-  handleIpc('boards:save', async (event, payload) => withStorageWrite(async () => {
+  async function saveBoardFile(event, id, write, moveLast) {
     await ensureDataDir();
+    if (!safeBoardId(id)) return false;
+    const dir = dataDir();
+    if (boardIndexes.has(dir)) delete boardIndexes.get(dir)[id + '.json'];
+    await Promise.all([
+      write(path.join(dir, id + '.json')),
+      moveLast ? setLastBoard(id, dir) : Promise.resolve()
+    ]);
+    for (const w of whiteboardWindows) {
+      if (!w.isDestroyed() && w.webContents && w.webContents !== event.sender) {
+        w.webContents.send('board:externalUpdate', { id });
+      }
+    }
+    return true;
+  }
+  handleIpc('boards:save', async (event, payload) => withStorageWrite(async () => {
     // The renderer sends { id, json }. An older shape - the board object itself -
     // is still accepted so nothing breaks if the two sides are ever out of step.
     const board = (payload && typeof payload.json === 'string')
       ? { id: payload.id, json: payload.json }
       : { id: payload.id, json: JSON.stringify(payload) };
-    if (!safeBoardId(board.id)) return false;
     const moveLast = !(payload && payload.setLast === false);
-    const dir = dataDir();
-    if (boardIndexes.has(dir)) delete boardIndexes.get(dir)[board.id + '.json'];
-    await Promise.all([
-      writeAtomic(path.join(dir, board.id + '.json'), board.json),
-      moveLast ? setLastBoard(board.id, dir) : Promise.resolve()
-    ]);
-    for (const w of whiteboardWindows) {
-      if (!w.isDestroyed() && w.webContents && w.webContents !== event.sender) {
-        w.webContents.send('board:externalUpdate', { id: board.id });
-      }
-    }
-    return true;
+    return saveBoardFile(event, board.id, (file) => writeAtomic(file, board.json), moveLast);
   }));
+  const partSaves = new Map();
+  const PART_LIMIT = 1 << 29;
+  const dropStaleParts = () => { const now = Date.now(); for (const [k, v] of partSaves) if (now - v.at > 120000) partSaves.delete(k); };
+  handleIpc('boards:savePart', (_e, token, text) => {
+    if (typeof token !== 'string' || !token || token.length > 80 || typeof text !== 'string') return false;
+    dropStaleParts();
+    let job = partSaves.get(token);
+    if (!job) {
+      if (partSaves.size >= 8) return false;
+      job = { parts: [], chars: 0, at: Date.now() };
+      partSaves.set(token, job);
+    }
+    if (job.chars + text.length > PART_LIMIT) { partSaves.delete(token); return false; }
+    job.parts.push(text); job.chars += text.length; job.at = Date.now();
+    return true;
+  });
+  handleIpc('boards:saveParts', async (event, payload) => {
+    const token = payload && payload.token;
+    const job = typeof token === 'string' ? partSaves.get(token) : null;
+    partSaves.delete(token);
+    if (!job || !payload || job.parts.length !== payload.count || !payload.id) return false;
+    const moveLast = payload.setLast !== false;
+    return withStorageWrite(() => saveBoardFile(event, payload.id, (file) => writeAtomicParts(file, job.parts), moveLast));
+  });
   /**
    * Store one picture and return the name the board should remember. Returns
    * null if it cannot - the caller then keeps the picture inline, exactly as
@@ -2088,6 +2142,11 @@ function ipc() {
       console.warn('[export] PDF failed:', e.message);
       return { ok: false, error: e.message };
     }
+  });
+
+  handleIpc('ink:recognize', async (_e, request) => {
+    try { return await readHandwriting(request || {}); }
+    catch (e) { return { ok: false, code: 'failed', error: e.message }; }
   });
 
   handleIpc('import:toPdf', async (_e, filePath, opts = {}) => {
