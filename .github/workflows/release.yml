@@ -1,8 +1,10 @@
-# Builds GaussBoard (Electron / Chromium edition) for Windows across all
-# deduplicated repository branches and publishes a GitHub Release with
-# self-identifying binary filenames:
-#   GaussBoard-Electron-Chromium-v<Version>-branch-<BranchSlug>-<ShortSHA>-Portable.exe
-#   GaussBoard-Electron-Chromium-v<Version>-branch-<BranchSlug>-<ShortSHA>-Setup.exe
+# Builds GaussBoard for Windows and publishes a standard GitHub Release:
+#   Tag:     v<Version>
+#   Title:   GaussBoard v<Version>
+#   Assets:  GaussBoard-v<Version>-Portable.exe
+#            GaussBoard-Setup-<Version>.exe
+#            GaussBoard-Setup-<Version>.exe.blockmap
+#            latest.yml
 name: release
 
 on:
@@ -14,100 +16,20 @@ permissions:
   contents: write
 
 jobs:
-  discover-branches:
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.scan.outputs.matrix }}
-      summary: ${{ steps.scan.outputs.summary }}
+  windows:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Fetch all remote branches and deduplicate by commit SHA
-        id: scan
-        run: |
-          git fetch origin '+refs/heads/*:refs/remotes/origin/*' --prune
-          node - << 'EOF'
-          const { execSync } = require('node:child_process');
-          const fs = require('node:fs');
-
-          const rawBranches = execSync("git for-each-ref --format='%(refname:short)|%(objectname)|%(objectname:short=7)' refs/remotes/origin/", { encoding: 'utf8' })
-            .trim()
-            .split('\n')
-            .filter(Boolean);
-
-          const bySha = new Map();
-          for (const line of rawBranches) {
-            const [ref, fullSha, shortSha] = line.split('|');
-            if (!ref || ref === 'origin/HEAD' || ref === 'origin') continue;
-            const branch = ref.replace(/^origin\//, '');
-
-            let version = '0.0.0';
-            try {
-              const pkgRaw = execSync(`git show ${fullSha}:package.json`, { encoding: 'utf8' });
-              version = JSON.parse(pkgRaw).version || '0.0.0';
-            } catch {
-              continue;
-            }
-
-            if (!bySha.has(fullSha)) {
-              bySha.set(fullSha, {
-                branches: [branch],
-                full_sha: fullSha,
-                short_sha: shortSha,
-                version
-              });
-            } else {
-              bySha.get(fullSha).branches.push(branch);
-            }
-          }
-
-          const items = Array.from(bySha.values()).map((entry) => {
-            entry.branches.sort((a, b) => (a === 'main' ? -1 : b === 'main' ? 1 : a.localeCompare(b)));
-            const joinedBranch = entry.branches.join('+');
-            const slug = entry.branches
-              .map((b) => b.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, ''))
-              .join('-and-');
-            return {
-              branch: joinedBranch,
-              slug,
-              is_primary: entry.branches.includes('main'),
-              full_sha: entry.full_sha,
-              short_sha: entry.short_sha,
-              version: entry.version
-            };
-          });
-
-          // Ensure at least one primary entry if 'main' was not present
-          if (items.length > 0 && !items.some((i) => i.is_primary)) {
-            items[0].is_primary = true;
-          }
-
-          const summary = items.map((i) => `${i.branch}@${i.short_sha}`).join(', ');
-          const matrixObj = { include: items };
-          console.log('Discovered deduplicated Electron/Chromium branches:', matrixObj);
-
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(matrixObj)}\n`);
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `summary=${summary}\n`);
-          EOF
-
-  windows:
-    needs: [discover-branches]
-    runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJson(needs.discover-branches.outputs.matrix) }}
-    steps:
-      - name: Checkout branch (${{ matrix.branch }} @ ${{ matrix.short_sha }})
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.full_sha }}
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+
+      - name: Read version
+        id: ver
+        shell: bash
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Install dependencies
         run: npm ci
@@ -118,17 +40,13 @@ jobs:
       - name: Build the installer and the portable build
         run: npx electron-builder --win nsis portable --x64 --publish never
 
-      - name: Rename binaries with Engine, Version, Branch, and Commit SHA
+      - name: Stage release artifacts
         shell: bash
         env:
-          VERSION: ${{ matrix.version }}
-          SLUG: ${{ matrix.slug }}
-          SHA: ${{ matrix.short_sha }}
-          IS_PRIMARY: ${{ matrix.is_primary }}
+          VERSION: ${{ steps.ver.outputs.version }}
         run: |
           set -euo pipefail
           mkdir -p dist-release
-          PREFIX="GaussBoard-Electron-Chromium-v${VERSION}-branch-${SLUG}-${SHA}"
 
           PORTABLE_SRC="dist/GaussBoard-v${VERSION}-Portable.exe"
           SETUP_SRC="dist/GaussBoard-Setup-${VERSION}.exe"
@@ -137,24 +55,24 @@ jobs:
           test -f "$PORTABLE_SRC" || { echo "::error::Missing $PORTABLE_SRC"; exit 1; }
           test -f "$SETUP_SRC" || { echo "::error::Missing $SETUP_SRC"; exit 1; }
 
-          cp "$PORTABLE_SRC" "dist-release/${PREFIX}-Portable.exe"
-          cp "$SETUP_SRC" "dist-release/${PREFIX}-Setup.exe"
+          cp "$PORTABLE_SRC" "dist-release/GaussBoard-v${VERSION}-Portable.exe"
+          cp "$SETUP_SRC" "dist-release/GaussBoard-Setup-${VERSION}.exe"
 
           if [ -f "$BLOCKMAP_SRC" ]; then
-            cp "$BLOCKMAP_SRC" "dist-release/${PREFIX}-Setup.exe.blockmap"
+            cp "$BLOCKMAP_SRC" "dist-release/GaussBoard-Setup-${VERSION}.exe.blockmap"
           fi
 
-          if [ "$IS_PRIMARY" = "true" ] && [ -f "dist/latest.yml" ]; then
-            sed "s/GaussBoard-Setup-${VERSION}\.exe/${PREFIX}-Setup.exe/g" dist/latest.yml > dist-release/latest.yml
+          if [ -f "dist/latest.yml" ]; then
+            cp dist/latest.yml dist-release/latest.yml
             cat dist-release/latest.yml
           fi
 
           ls -lh dist-release/
 
-      - name: Upload build output as a workflow artifact (${{ matrix.slug }})
+      - name: Upload build output as a workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: GaussBoard-Electron-Chromium-Windows-${{ matrix.slug }}-${{ matrix.short_sha }}
+          name: GaussBoard-Windows-v${{ steps.ver.outputs.version }}
           path: dist-release/*
           if-no-files-found: error
 
@@ -172,12 +90,12 @@ jobs:
             echo "generate=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Attach branch binaries to the GitHub Release
+      - name: Attach to the GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           files: dist-release/*
           fail_on_unmatched_files: true
-          name: "GaussBoard [Electron-Chromium] ${{ github.ref_name }} (Branches: ${{ needs.discover-branches.outputs.summary }})"
+          name: "GaussBoard ${{ github.ref_name }}"
           body_path: ${{ steps.notes.outputs.path }}
           generate_release_notes: ${{ steps.notes.outputs.generate == 'true' }}
