@@ -4,8 +4,30 @@ Tracks all audited commits from the original upstream repository so future `upst
 
 - **Upstream Remote:** `https://github.com/fahim9778/GazBoard.git` (`upstream/main`)
 - **Merge Base:** `84c26437`
-- **Last Audited Commit:** `f6e4c31` (`Release 6.3.2`, audited 2026-12-14)
-- **Next Audit Command:** `git log --oneline --no-merges f6e4c31..upstream/main`
+- **Last Audited Commit:** `29c5c76` (`v7.1.3` + PR #56, audited and selectively integrated 2026-12-23 on branch `gaussboard-auditor`)
+- **Next Audit Command:** `git log --oneline --no-merges 29c5c76..upstream/main`
+
+## Audited Commits (`f6e4c31..29c5c76`)
+
+### Ported / Modified (Selectively Integrated into `gaussboard-auditor`)
+
+| Hash | Upstream Subject | Verdict | Rationale |
+| :--- | :--- | :--- | :--- |
+| `1aa63f8` | Class timer shows when it ends, on a line under the digits | `ported` | Added `formatTimeOfDay()` and `endsText()` in `src/js/ui/timer.js :: ClassTimer`, `.ct-face`/`.ct-row`/`.ct-ends` CSS, and 7-locale translations while preserving monotonic countdown math. |
+| `bd65b89` | Android tests: the file-opening test closes cleanly | `modified` | Ported `FileOpenTest.kt` launch-intent restore before `scenario.close()`; left `InsetsTest.kt` unchanged because GaussBoard's older version lacks the upstream `diagnose` helper. |
+| `bffce7c` | Release 7.0.0: always-visible Bin, fresh My Boards thumb | `modified` | Passed `force = true` to `app.boardPictureFor?.(true)` in `src/js/ui/panels.js` and kept Bin always visible in the My Boards gallery sidebar. |
+| `62119f3` | Stuck GazBoard recovery + lesson voice sync | `modified` | Ported and Windows-hardened `instance.js` (atomic temp + `fsyncSync` + retryable rename, self-PID guard) and `whenAnotherIsRunning`/`onSecondInstance` + 6s `will-quit` failsafe in `main.js` (preserving `isHeadlessCli` and `triarchyBridge.deepLinkFromArgv`). Skipped `src/js/lesson.js` silence padding (GaussBoard uses `audio-recorder.js` + `replay-clock.js`). |
+| `014bb5a`, `c4c974e` | Safety copies, damaged-board recovery, board doctor, media auto-heal | `modified` | Ported `scripts/board-doctor.js` (checks `GaussBoard` and legacy `GazBoard` `userData` dirs) and adapted `safety:*`, `boards:check`, `boards:loadSafety`, and cached SHA-256 `assets:get` auto-heal into `main.js` using GaussBoard's `fh.sync()` + Windows retry + `handleIpc` + `withStorageWrite`. |
+| `9108d0d`, `e9923ec` | 30-day Recycle Bin (`mergeBin` newer-deletion fix) + `Finder` UX | `modified` | Ported `src/js/core/bin.js` with `mergeBin` wired into `src/js/core/folders.js :: catalogueOf` / `:: mergeCatalogue`, `app.js` Bin lifecycle (`tabBar.onBoardDeleted`), `panels.js` Bin page, and `boards.list()` filtering across `SearchDialog`, `NoteOverviewDrawer`, `PropertiesDialog`, and `SplitWorkspace`. Kept GaussBoard's `SearchDialog` and harvested `ArrowUp`/`ArrowDown`/`Enter` nav + `scoreSearchBoard` ranking. |
+| `e9923ec` | Pinned Voice Notes (`src/js/ui/voice.js`) | `modified` | Extracted shared `openMicrophone`/`listMicrophones` into `src/js/core/audio-input.js` (removing `lesson.js` dependency), added concealed-cover secrecy guards in `voice.js` and `src/js/core/hit.js :: voiceAt`, redrew concealed covers above `surface.underlays`, checked `audioRecorder?.recording`, and enforced finite duration + 180s cap. |
+| `a11a8be` (`29c5c76`) | Bump `http-cache-semantics` from 4.2.0 to 4.3.0 (PR #56) | `already-ported` | Already resolved at `4.3.0` in `package-lock.json`. |
+
+### Skipped (`f6e4c31..29c5c76`)
+
+| Hash | Upstream Subject | Verdict | Rationale |
+| :--- | :--- | :--- | :--- |
+| `9108d0d` | `Did you know?` tips bulb, Rong-e-Bijoy removal, `src/js/contact.js` | `skipped` | Classroom discovery chrome referencing upstream-only features (`PhoneCard`, `LessonRecorder`); GazBoard campaign/contact cleanup not needed locally. |
+| `e4d30f1`, `3b7b7c4`, `8d5a2af` | Upstream `Release 7.1.0` / `7.1.2` / `7.1.3` version bumps | `skipped` | Version-bump-only commits; GaussBoard tracks its own SemVer (`6.13.0+`). |
 
 ## Audited Commits (`84c26437..f6e4c31`)
 

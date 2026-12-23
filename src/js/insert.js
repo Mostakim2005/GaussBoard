@@ -278,7 +278,7 @@ export async function insertDocument(app, filePath, opts = {}) {
         if (!choice) { await doc.destroy(); app.toast(t('Import cancelled')); return null; }
         pages = choice.pages;
         layout = choice.layout;
-        opts = { ...opts, quality: choice.quality, importMode: choice.importMode, fitMode: choice.fitMode };
+        opts = { ...opts, quality: choice.quality, importMode: choice.importMode, fitMode: choice.fitMode, columns: choice.columns ?? null };
       }
     }
     layout = layout || (pages.length > 6 ? 'grid' : 'row');
@@ -302,7 +302,8 @@ export async function insertDocument(app, filePath, opts = {}) {
     const { objs, pages: padPages, focus } = layoutPages(app, rendered, {
       name, layout, multiPage: total > 1,
       importMode: opts.importMode || 'objects',
-      fitMode: opts.fitMode || 'fitWidth'
+      fitMode: opts.fitMode || 'fitWidth',
+      columns: opts.columns ?? null
     });
     // growing the pad and filling it are one commit, so one undo removes both
     const ops = [];
@@ -328,7 +329,7 @@ export async function insertDocument(app, filePath, opts = {}) {
 }
 
 /** Place rendered pages on the board without overlapping what is already there. */
-function layoutPages(app, rendered, { name, layout, multiPage, importMode = 'objects', fitMode = 'fitWidth' }) {
+function layoutPages(app, rendered, { name, layout, multiPage, importMode = 'objects', fitMode = 'fitWidth', columns = null }) {
   const isBg = importMode === 'background';
   const mk = (p, box, locked = isBg) => ({
     id: uid('pg'), type: 'image', kind: 'page',
@@ -398,7 +399,8 @@ function layoutPages(app, rendered, { name, layout, multiPage, importMode = 'obj
   const cellW = Math.max(...rendered.map((p) => p.width)) * worldScale;
   const cellH = Math.max(...rendered.map((p) => p.height)) * worldScale;
 
-  const perRow = layout === 'grid' ? Math.min(6, Math.ceil(Math.sqrt(rendered.length)))
+  const perRow = layout === 'grid'
+    ? (Number.isInteger(columns) && columns >= 1 ? Math.min(rendered.length, Math.min(6, columns)) : Math.min(6, Math.ceil(Math.sqrt(rendered.length))))
     : layout === 'stack' ? 1 : rendered.length;
   const step = layout === 'stack' ? 42 : null;
 

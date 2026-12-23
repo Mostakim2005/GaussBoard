@@ -5,6 +5,7 @@
 import { h } from './popover.js';
 import { icon } from './icons.js';
 import { t } from '../i18n.js';
+import { shown as binShown } from '../core/bin.js';
 import { boundsOf } from '../core/store.js';
 import { drawObject } from '../core/render.js';
 import { pageRects } from '../core/pages.js';
@@ -29,7 +30,8 @@ export class NoteOverviewDrawer {
   async loadBoards() {
     try {
       if (window.board?.boards?.list) {
-        this.boards = await window.board.boards.list();
+        const raw = await window.board.boards.list();
+        this.boards = this.app?.settings ? binShown(this.app.settings, raw || []) : (raw || []);
       }
     } catch {
       this.boards = [];

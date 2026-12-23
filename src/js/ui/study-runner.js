@@ -1,5 +1,5 @@
 /**
- * GazBoard - In-App Spaced Repetition (FSRS v5) Review Runner
+ * GaussBoard - In-App Spaced Repetition (FSRS v6) Review Runner
  * Runs interactive active-recall flashcard review sessions over Study Tape and Answer Covers.
  * Features smooth camera gliding, occlusion toggling, and real-time retention rating.
  */
@@ -272,9 +272,9 @@ export class StudyRunner {
     }
     const lines = ['#separator:tab', '#html:true', '#tags column:3'];
     allCards.forEach((c, idx) => {
-      const q = `GazBoard Occlusion #${idx + 1} (${c.object.subtype || 'tape'})`;
+      const q = `GaussBoard Occlusion #${idx + 1} (${c.object.subtype || 'tape'})`;
       const a = c.object.text || c.object.note || `Occlusion #${idx + 1} [Revealed]`;
-      const tags = 'gazboard image_occlusion fsrs';
+      const tags = 'gaussboard image_occlusion fsrs';
       lines.push(`${q}\t${a}\t${tags}`);
     });
     const tsv = lines.join('\n');
@@ -386,7 +386,7 @@ export class StudyRunner {
       `• **${t('Total Cards Reviewed')}**: ${this.stats.reviewed}\n` +
       `• **${t('Retention Accuracy')}**: ${retentionPct}%\n` +
       `• **${t('FSRS Breakdown')}**: Again: ${this.stats.again} | Hard: ${this.stats.hard} | Good: ${this.stats.good} | Easy: ${this.stats.easy}\n\n` +
-      `_Algorithm: Pure JavaScript FSRS v5 (Free Spaced Repetition Scheduler)_`;
+      `_Algorithm: Pure JavaScript FSRS v6 (Free Spaced Repetition Scheduler)_`;
 
     const note = {
       id: `scorecard_${Date.now()}`,

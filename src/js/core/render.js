@@ -563,6 +563,9 @@ const DARK_PENCIL = '#cfccc6';
 const DARK_BOARD = '#1f1e1d';
 
 let darkBoard = false;
+let invertPdfDark = false;
+export function setInvertPdfDark(on) { invertPdfDark = !!on; }
+export function isInvertPdfDark() { return invertPdfDark; }
 let pageColor = '#ffffff';
 
 /** The colour of the board being painted, so default ink can tell whether the page under it is dark. */
@@ -1138,19 +1141,35 @@ export function drawNote(ctx, o, hideText = false, onload = null) {
   ctx.fill();
 
   const pad = Math.max(10, o.w * 0.08);
+  const showFooter = !hideText && !!o.createdAt && o.h >= 80;
+  const footerH = showFooter ? 16 : 0;
+  const drawFooter = () => {
+    if (!showFooter) return;
+    const d = new Date(o.createdAt);
+    if (!Number.isFinite(d.getTime())) return;
+    ctx.save();
+    ctx.globalAlpha *= 0.55;
+    ctx.fillStyle = o.textColor || readableText(o.color || '#ffd94a');
+    ctx.font = `10px ${FONT}`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(d.toLocaleDateString(), o.x + o.w - pad, o.y + o.h - Math.max(4, pad * 0.35));
+    ctx.restore();
+  };
   if (o.markdown !== false && !o.runs && isMarkdown(o.text)) {
     drawMarkdownBlock(ctx, o, hideText, onload, {
       x: o.x + pad,
       y: o.y + pad,
       w: o.w - pad * 2,
-      h: o.h - pad * 2
+      h: Math.max(16, o.h - pad * 2 - footerH)
     });
+    drawFooter();
     ctx.restore();
     return;
   }
 
   const type = noteTypeRange(o);
-  drawTextBlock(ctx, hideText ? '' : o.text, o.x + pad, o.y + pad, o.w - pad * 2, o.h - pad * 2, {
+  drawTextBlock(ctx, hideText ? '' : o.text, o.x + pad, o.y + pad, o.w - pad * 2, Math.max(16, o.h - pad * 2 - footerH), {
     runs: objectRuns(o),
     color: o.textColor || readableText(o.color || '#ffd94a'), ownInk: true,
     size: o.fontSize || 0, maxSize: type.max, minSize: type.min,
@@ -1159,6 +1178,7 @@ export function drawNote(ctx, o, hideText = false, onload = null) {
     weight: o.bold ? '600' : '400', italic: o.italic, underline: o.underline,
     onload
   });
+  drawFooter();
   ctx.restore();
 }
 
@@ -1315,9 +1335,10 @@ export function drawImage(ctx, o, onload) {
     const g = 3 / scale;
     inside = band.x - g >= o.x && band.y - g >= o.y && band.x + band.w + g <= o.x + o.w && band.y + band.h + g <= o.y + o.h;
   }
+  const smartInvert = darkBoard && invertPdfDark && o.kind === 'page' && !!o.pdf;
   ctx.save();
   if (o.kind === 'page') {
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = smartInvert ? '#141414' : '#ffffff';
     // The shadow lives outside the page's edge. A band well inside the page cannot reach it, so
     // blurring a whole page's shadow for every eraser move over a PDF was work nobody could see.
     if (!inside) {
@@ -1329,6 +1350,8 @@ export function drawImage(ctx, o, onload) {
     ctx.shadowColor = 'transparent';
   }
   if (img) {
+    ctx.save();
+    if (smartInvert) ctx.filter = 'invert(0.92) hue-rotate(180deg)';
     if (o.crop && typeof o.crop.sw === 'number' && typeof o.crop.sh === 'number') {
       const iw = img.naturalWidth || img.width || o.w;
       const ih = img.naturalHeight || img.height || o.h;
@@ -1338,6 +1361,7 @@ export function drawImage(ctx, o, onload) {
       ctx.drawImage(img, o.x, o.y, o.w, o.h);
       if (sharpPainter && o.pdf && sharpCanvases.has(ctx.canvas)) { try { sharpPainter(ctx, o, img, onload); } catch { /* keep raster fallback */ } }
     }
+    ctx.restore();
   } else if (o.missing) {
     ctx.fillStyle = '#faf9f8';
     ctx.fillRect(o.x, o.y, o.w, o.h);
@@ -1680,6 +1704,7 @@ export function drawObject(ctx, o, onload, editing = null) {
       case 'audio': drawAudioCard(ctx, o); break;
       case 'diagram': drawDiagram(ctx, o, onload); break;
       case 'video': drawVideoCard(ctx, o, onload); break;
+      case 'voice': drawVoice(ctx, o); break;
     }
   } catch (err) {
     console.warn('drawObject error for:', o.type, o.id, err);
@@ -2122,5 +2147,103 @@ export function drawMemberOutline(ctx, cam, o) {
   ctx.lineWidth = 1;
   ctx.setLineDash([4, 3]);
   ctx.strokeRect(p.x, p.y, b.w * cam.z, b.h * cam.z);
+  ctx.restore();
+}
+
+/* ---- Voice notes pinned to the board (ui/voice.js) ---- */
+
+export const VOICE_COLOR = '#7b5cd6';
+const VOICE_SPEAKER = typeof Path2D === 'function' ? new Path2D('M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11') : null;
+
+/** "0:42", "12:05" */
+export function voiceTime(s) {
+  const v = Math.max(0, Math.round(Number(s) || 0));
+  return Math.floor(v / 60) + ':' + String(v % 60).padStart(2, '0');
+}
+
+function voiceLabel(o, widest = false) {
+  const live = o._live;
+  if (!live) return voiceTime(o.dur);
+  if (live.short) return widest ? voiceTime(o.dur) : voiceTime(live.now);
+  return (widest ? voiceTime(o.dur) : voiceTime(live.now)) + ' / ' + voiceTime(o.dur);
+}
+
+export function voiceWave(o, n) {
+  const w = Array.isArray(o.wave) && o.wave.length ? o.wave : null;
+  const out = [];
+  let seed = 0;
+  for (const ch of String(o.id || 'v')) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+  for (let i = 0; i < n; i++) {
+    if (w) out.push(Math.max(0.12, Math.min(1, Number(w[Math.floor(i * w.length / n)]) || 0)));
+    else { seed = (seed * 1103515245 + 12345) >>> 0; out.push(0.25 + (seed % 1000) / 1000 * 0.75); }
+  }
+  return out;
+}
+
+export function voiceWaveSpan(o) {
+  const x = Math.min(o.x, o.x + o.w), w = Math.abs(o.w), h = Math.abs(o.h);
+  const label = voiceLabel(o, true);
+  return { left: x + h * 1.06, right: x + w - h * 0.54 - label.length * h * 0.34 * 0.58 };
+}
+
+export function drawVoice(ctx, o) {
+  const live = o._live || null;
+  const x = Math.min(o.x, o.x + o.w), y = Math.min(o.y, o.y + o.h);
+  const w = Math.abs(o.w), h = Math.abs(o.h);
+  if (!w || !h) return;
+  const c = o.color || VOICE_COLOR;
+  const r = Math.min(h / 2, w / 2);
+  ctx.save();
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.lineWidth = Math.max(h * 0.045, 0.5);
+  ctx.strokeStyle = c;
+  ctx.stroke();
+  const d = h * 0.72, cx = x + h * 0.14 + d / 2, cy = y + h / 2;
+  ctx.beginPath(); ctx.arc(cx, cy, d / 2, 0, Math.PI * 2); ctx.fillStyle = c; ctx.fill();
+  if (live && live.playing) {
+    const bw = d * 0.11, bh = d * 0.4;
+    ctx.fillStyle = '#ffffff';
+    for (const dx of [-bw * 1.1, bw * 1.1]) {
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(cx + dx - bw / 2, cy - bh / 2, bw, bh, bw / 2); else ctx.rect(cx + dx - bw / 2, cy - bh / 2, bw, bh);
+      ctx.fill();
+    }
+  } else if (VOICE_SPEAKER) {
+    const k = d * 0.6 / 24;
+    ctx.save();
+    ctx.translate(cx - 12 * k, cy - 12 * k); ctx.scale(k, k);
+    ctx.strokeStyle = '#ffffff'; ctx.fillStyle = '#ffffff'; ctx.lineWidth = 1.9; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.stroke(VOICE_SPEAKER);
+    ctx.restore();
+  }
+  const fs = h * 0.34;
+  ctx.font = `600 ${fs}px ${FONT}`;
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+  ctx.fillStyle = '#3b3a39';
+  const tw = ctx.measureText(voiceLabel(o, true)).width;
+  const tx = x + w - h * 0.32;
+  ctx.fillText(voiceLabel(o), tx, cy);
+  const left = cx + d / 2 + h * 0.2, right = tx - tw - h * 0.22;
+  const room = right - left;
+  if (room > h * 0.3) {
+    const bw = Math.max(h * 0.075, 0.5), gap = bw * 0.75;
+    const n = Math.max(3, Math.floor((room + gap) / (bw + gap)));
+    const bars = voiceWave(o, n);
+    const heard = live ? Math.round(Math.max(0, Math.min(1, live.frac || 0)) * n) : -1;
+    const base = ctx.globalAlpha;
+    for (let i = 0; i < n; i++) {
+      if (heard < 0) { ctx.fillStyle = c; ctx.globalAlpha = base * 0.7; }
+      else if (i < heard) { ctx.fillStyle = c; ctx.globalAlpha = base; }
+      else { ctx.fillStyle = '#c8c6c4'; ctx.globalAlpha = base; }
+      const bh = Math.max(bw, h * 0.55 * bars[i]);
+      const bx = left + i * (bw + gap);
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(bx, cy - bh / 2, bw, bh, bw / 2); else ctx.rect(bx, cy - bh / 2, bw, bh);
+      ctx.fill();
+    }
+  }
   ctx.restore();
 }

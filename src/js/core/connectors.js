@@ -57,6 +57,9 @@ export function snapPortPoints(box) {
   return ports;
 }
 
+export const liveBox = { of: null };
+export const boxNow = (o) => (liveBox.of && liveBox.of(o)) || worldBounds(o);
+
 /** The box an end is attached to right now, or null for a free end. */
 export function endBox(end) {
   if (!end || !store) return null;
@@ -66,7 +69,7 @@ export function endBox(end) {
     for (const id of store.doc.order) {
       const o = objs[id];
       if (!o || o.groupId !== end.group || o.type === 'connector' || gone(o)) continue;
-      const b = worldBounds(o);
+      const b = boxNow(o);
       box = box ? {
         x: Math.min(box.x, b.x), y: Math.min(box.y, b.y),
         w: Math.max(box.x + box.w, b.x + b.w) - Math.min(box.x, b.x),
@@ -78,7 +81,7 @@ export function endBox(end) {
   if (end.id) {
     const o = objs[end.id];
     if (gone(o) || o.type === 'connector') return null;
-    return worldBounds(o);
+    return boxNow(o);
   }
   return null;
 }
@@ -158,19 +161,75 @@ export function cleanOrthogonalPath(points) {
   return cleaned;
 }
 
+function boxesMatch(a, b) {
+  return !!a && !!b &&
+    Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 &&
+    Math.abs(a.w - b.w) < 0.5 && Math.abs(a.h - b.h) < 0.5;
+}
+
+function segmentHitsBox(a, b, box, pad = 2) {
+  if (!box) return false;
+  const x0 = box.x - pad, x1 = box.x + box.w + pad;
+  const y0 = box.y - pad, y1 = box.y + box.h + pad;
+  if (Math.abs(a.x - b.x) < 0.01) {
+    const x = a.x, lo = Math.min(a.y, b.y), hi = Math.max(a.y, b.y);
+    return x > x0 && x < x1 && hi > y0 && lo < y1;
+  }
+  if (Math.abs(a.y - b.y) < 0.01) {
+    const y = a.y, lo = Math.min(a.x, b.x), hi = Math.max(a.x, b.x);
+    return y > y0 && y < y1 && hi > x0 && lo < x1;
+  }
+  return false;
+}
+
+function pathHitsAnyBox(pts, boxA, boxB) {
+  for (let i = 1; i < pts.length; i++) {
+    if (segmentHitsBox(pts[i - 1], pts[i], boxA) || segmentHitsBox(pts[i - 1], pts[i], boxB)) return true;
+  }
+  return false;
+}
+
+function safeGutterCoord(axis, boxA, boxB, clearance, pA, pB) {
+  const boxes = [boxA, boxB].filter(Boolean);
+  if (!boxes.length) return axis === 'x' ? (pA.x + pB.x) / 2 : (pA.y + pB.y) / 2;
+  const lo = Math.min(...boxes.map((b) => axis === 'x' ? b.x : b.y)) - clearance;
+  const hi = Math.max(...boxes.map((b) => axis === 'x' ? b.x + b.w : b.y + b.h)) + clearance;
+  const avg = axis === 'x' ? (pA.x + pB.x) / 2 : (pA.y + pB.y) / 2;
+  return Math.abs(avg - lo) <= Math.abs(hi - avg) ? lo : hi;
+}
+
+function selfLoopPath(pA, dirA, pB, dirB, box, stubDist) {
+  const sA = { x: pA.x + dirA.x * stubDist, y: pA.y + dirA.y * stubDist };
+  const sB = { x: pB.x + dirB.x * stubDist, y: pB.y + dirB.y * stubDist };
+  if (dirA.x !== 0 && dirB.y !== 0) return [pA, sA, { x: sA.x, y: sB.y }, sB, pB];
+  if (dirA.y !== 0 && dirB.x !== 0) return [pA, sA, { x: sB.x, y: sA.y }, sB, pB];
+  if (dirA.x !== 0) {
+    const gutterY = box.y - stubDist;
+    const xOut = dirA.x > 0 ? Math.max(sA.x, sB.x, box.x + box.w + stubDist) : Math.min(sA.x, sB.x, box.x - stubDist);
+    return [pA, { x: xOut, y: pA.y }, { x: xOut, y: gutterY }, { x: sB.x, y: gutterY }, sB, pB];
+  }
+  const gutterX = box.x + box.w + stubDist;
+  const yOut = dirA.y > 0 ? Math.max(sA.y, sB.y, box.y + box.h + stubDist) : Math.min(sA.y, sB.y, box.y - stubDist);
+  return [pA, { x: pA.x, y: yOut }, { x: gutterX, y: yOut }, { x: gutterX, y: sB.y }, sB, pB];
+}
+
 /** The right-angled path from pA (leaving along dA) to pB (arriving against dB). */
-function elbowPath(pA, dA, pB, dB) {
+function elbowPath(pA, dA, pB, dB, boxA = null, boxB = null) {
   const sA = { x: pA.x + dA.x * STUB, y: pA.y + dA.y * STUB };
   const sB = { x: pB.x + dB.x * STUB, y: pB.y + dB.y * STUB };
   const horizA = dA.x !== 0, horizB = dB.x !== 0;
   let pts;
-  if (horizA && horizB) {
+  if (boxA && boxB && boxesMatch(boxA, boxB)) {
+    pts = selfLoopPath(pA, dA, pB, dB, boxA, STUB);
+  } else if (horizA && horizB) {
     const ahead = dA.x > 0 ? sB.x >= sA.x : sB.x <= sA.x;
     if (ahead && dA.x === -dB.x) {
       const mx = (pA.x + pB.x) / 2;
       pts = [pA, { x: mx, y: pA.y }, { x: mx, y: pB.y }, pB];
     } else {
-      const my = (pA.y + pB.y) / 2;
+      const my = (dA.x === -dB.x && (boxA || boxB))
+        ? safeGutterCoord('y', boxA, boxB, STUB, pA, pB)
+        : (pA.y + pB.y) / 2;
       const x1 = dA.x === dB.x ? (dA.x > 0 ? Math.max(sA.x, sB.x) : Math.min(sA.x, sB.x)) : null;
       pts = x1 != null
         ? [pA, { x: x1, y: pA.y }, { x: x1, y: pB.y }, pB]
@@ -182,7 +241,9 @@ function elbowPath(pA, dA, pB, dB) {
       const my = (pA.y + pB.y) / 2;
       pts = [pA, { x: pA.x, y: my }, { x: pB.x, y: my }, pB];
     } else {
-      const mx = (pA.x + pB.x) / 2;
+      const mx = (dA.y === -dB.y && (boxA || boxB))
+        ? safeGutterCoord('x', boxA, boxB, STUB, pA, pB)
+        : (pA.x + pB.x) / 2;
       const y1 = dA.y === dB.y ? (dA.y > 0 ? Math.max(sA.y, sB.y) : Math.min(sA.y, sB.y)) : null;
       pts = y1 != null
         ? [pA, { x: pA.x, y: y1 }, { x: pB.x, y: y1 }, pB]
@@ -237,16 +298,48 @@ export function routeOrthogonal(pA, dA, pB, dB, boxA = null, boxB = null) {
   const horizA = dirA.x !== 0, horizB = dirB.x !== 0;
   let pts;
 
-  if (horizA && horizB) {
-    const midX = (sA.x + sB.x) / 2;
-    pts = [pA, sA, { x: midX, y: sA.y }, { x: midX, y: sB.y }, sB, pB];
+  if (boxA && boxB && boxesMatch(boxA, boxB)) {
+    pts = selfLoopPath(pA, dirA, pB, dirB, boxA, stubDist);
+  } else if (horizA && horizB) {
+    const ahead = dirA.x === -dirB.x && (dirA.x > 0 ? sB.x >= sA.x : sB.x <= sA.x);
+    if (dirA.x === dirB.x) {
+      const xOut = dirA.x > 0 ? Math.max(sA.x, sB.x) : Math.min(sA.x, sB.x);
+      pts = [pA, { x: xOut, y: sA.y }, { x: xOut, y: sB.y }, pB];
+    } else if (ahead) {
+      const midX = (sA.x + sB.x) / 2;
+      pts = [pA, sA, { x: midX, y: sA.y }, { x: midX, y: sB.y }, sB, pB];
+    } else {
+      const gutterY = safeGutterCoord('y', boxA, boxB, stubDist, sA, sB);
+      pts = [pA, sA, { x: sA.x, y: gutterY }, { x: sB.x, y: gutterY }, sB, pB];
+    }
   } else if (!horizA && !horizB) {
-    const midY = (sA.y + sB.y) / 2;
-    pts = [pA, sA, { x: sA.x, y: midY }, { x: sB.x, y: midY }, sB, pB];
+    const ahead = dirA.y === -dirB.y && (dirA.y > 0 ? sB.y >= sA.y : sB.y <= sA.y);
+    if (dirA.y === dirB.y) {
+      const yOut = dirA.y > 0 ? Math.max(sA.y, sB.y) : Math.min(sA.y, sB.y);
+      pts = [pA, { x: sA.x, y: yOut }, { x: sB.x, y: yOut }, pB];
+    } else if (ahead) {
+      const midY = (sA.y + sB.y) / 2;
+      pts = [pA, sA, { x: sA.x, y: midY }, { x: sB.x, y: midY }, sB, pB];
+    } else {
+      const gutterX = safeGutterCoord('x', boxA, boxB, stubDist, sA, sB);
+      pts = [pA, sA, { x: gutterX, y: sA.y }, { x: gutterX, y: sB.y }, sB, pB];
+    }
   } else if (horizA) {
-    pts = [pA, sA, { x: sB.x, y: sA.y }, sB, pB];
+    const primary = [pA, sA, { x: sB.x, y: sA.y }, sB, pB];
+    if ((boxA || boxB) && pathHitsAnyBox(primary, boxA, boxB)) {
+      const gutterY = safeGutterCoord('y', boxA, boxB, stubDist, sA, sB);
+      pts = [pA, sA, { x: sA.x, y: gutterY }, { x: sB.x, y: gutterY }, sB, pB];
+    } else {
+      pts = primary;
+    }
   } else {
-    pts = [pA, sA, { x: sA.x, y: sB.y }, sB, pB];
+    const primary = [pA, sA, { x: sA.x, y: sB.y }, sB, pB];
+    if ((boxA || boxB) && pathHitsAnyBox(primary, boxA, boxB)) {
+      const gutterX = safeGutterCoord('x', boxA, boxB, stubDist, sA, sB);
+      pts = [pA, sA, { x: gutterX, y: sA.y }, { x: gutterX, y: sB.y }, sB, pB];
+    } else {
+      pts = primary;
+    }
   }
 
   const out = [];
@@ -294,14 +387,15 @@ export function route(o) {
   let pts, ctrl = null, pA, pB;
 
   if (kind === 'orthogonal') {
+    const isSelfLoop = !!boxA && !!boxB && boxesMatch(boxA, boxB);
     let dA, dB;
     if (boxA) {
-      const s = o.a?.port || sideFacing(boxA, refB);
+      const s = o.a?.port || (isSelfLoop ? 'e' : sideFacing(boxA, refB));
       pA = sidePoint(boxA, s);
       dA = DIR[s];
     } else { pA = refA; }
     if (boxB) {
-      const s = o.b?.port || sideFacing(boxB, refA);
+      const s = o.b?.port || (isSelfLoop ? 'n' : sideFacing(boxB, refA));
       pB = sidePoint(boxB, s);
       dB = DIR[s];
     } else { pB = refB; }
@@ -309,10 +403,11 @@ export function route(o) {
     if (!dB) dB = freeDir(pA, pB);
     pts = routeOrthogonal(pA, dA, pB, dB, boxA, boxB);
   } else if (kind === 'elbow') {
+    const isSelfLoop = !!boxA && !!boxB && boxesMatch(boxA, boxB);
     let dA, dB;
-    if (boxA) { const s = sideFacing(boxA, refB); pA = sidePoint(boxA, s); dA = DIR[s]; }
+    if (boxA) { const s = isSelfLoop ? 'e' : sideFacing(boxA, refB); pA = sidePoint(boxA, s); dA = DIR[s]; }
     else { pA = refA; }
-    if (boxB) { const s = sideFacing(boxB, refA); pB = sidePoint(boxB, s); dB = DIR[s]; }
+    if (boxB) { const s = isSelfLoop ? 'n' : sideFacing(boxB, refA); pB = sidePoint(boxB, s); dB = DIR[s]; }
     else { pB = refB; }
     // a free end leaves (or arrives) along whichever axis the other end mostly lies on
     if (!dA) dA = freeDir(pB, pA);
@@ -322,7 +417,7 @@ export function route(o) {
      * straight across instead of with a tiny step in it - through the middle
      * of the stretch the two boxes share.
      */
-    if (boxA && boxB && dA.x === -dB.x && dA.y === -dB.y) {
+    if (boxA && boxB && !isSelfLoop && dA.x === -dB.x && dA.y === -dB.y) {
       if (dA.y) {
         const lo = Math.max(boxA.x, boxB.x), hi = Math.min(boxA.x + boxA.w, boxB.x + boxB.w);
         if (hi - lo >= 12 && Math.abs(pA.x - pB.x) > 0.5) { const x = (lo + hi) / 2; pA = { x, y: pA.y }; pB = { x, y: pB.y }; }
@@ -331,7 +426,7 @@ export function route(o) {
         if (hi - lo >= 12 && Math.abs(pA.y - pB.y) > 0.5) { const y = (lo + hi) / 2; pA = { x: pA.x, y }; pB = { x: pB.x, y }; }
       }
     }
-    pts = elbowPath(pA, dA, pB, dB);
+    pts = elbowPath(pA, dA, pB, dB, boxA, boxB);
   } else if (kind === 'curved') {
     const bend = Number.isFinite(o.bend) ? o.bend : DEFAULT_BEND;
     // The bend is measured from the line between the two objects' middles, so

@@ -109,7 +109,7 @@ describe('Phase 5: Markdown Sidecar and Knowledge Graph Data', () => {
     assert.ok(md.includes('title: "Calculus Notes"'));
     assert.ok(md.includes('tags: ["calculus", "physics"]'));
     assert.ok(md.includes('aliases: ["MathLecture4"]'));
-    assert.ok(md.includes('generator: GazBoard v5.9.0'));
+    assert.ok(md.includes('generator: GaussBoard v6.13.0'));
 
     // Check notes and math
     assert.ok(md.includes('Fundamental theorem of calculus'));

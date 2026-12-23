@@ -54,13 +54,24 @@ Device-to-device board handoff on the same Wi-Fi with X25519 and AES-256-GCM, on
   * `sync/desktop.js :: createSyncService`
 
 ### Pentagram And RAG Manager Interoperability
-Connects GaussBoard to the central RAG Manager, Obsidian, the Mermaid Manager, DeepTutor, and Anki through canonical cross-reference sidecars, URI handling, idempotent Anki sync, and a headless CLI export. `searchRagEcosystem` forwards optional `cluster` (`academic` / `cognition` / `general` / `all`) and `domain` filters to `POST /v1/search` and returns hit `cluster` / `domain` metadata alongside `xrefId` and `sourceUri`.
-* **User Intention (Non-Negotiable):** Editing a board, card, diagram, or lecture transcript must update cross-references across the sibling apps without duplicate Anki cards, broken deep links, or silent overwrite conflicts.
-* **Visual / UI Behavior:** Sidebar actions push the current board to the ecosystem, search the RAG index, or hand a context bundle to DeepTutor. Incoming `gaussboard://` links open the referenced object directly, and the CLI supports inspect, Markdown export, and Canvas export with JSON output before any window is created.
+Connects GaussBoard to the central RAG Manager (`:27130`), Obsidian (`Zettelkasten` vault, `:27125`), Mermaid Manager, DeepTutor (`:8001`), and Anki (`:8765` / Anki Pentagram Bridge `:8766`) through canonical cross-reference sidecars, URI handling, idempotent Anki sync, and a headless CLI export.
+* **Canonical Payloads & Sidecars (`gaussboard-auditor` contract alignment):**
+  * RAG ingest, transcription, and search bridges standardize on `file_path` (local audio/media), `event_type` (ingest event discriminant), and `top_k` (search result cap) alongside optional `cluster` (`academic` / `cognition` / `general` / `all`) and `domain` filters, returning hit `cluster` / `domain` metadata plus `xrefId` and `sourceUri`.
+  * Markdown sidecars and ingest payloads carry both `diagram_path` (primary) and `diagram_paths` (full list), `anki_note_ids`, transcripts, and canonical `Zettelkasten` vault paths (replacing legacy `Nihon` references).
+  * Practice Engine bank exports target the canonical `Practice/Banks/` subfolder in Obsidian rather than bare `Practice/`.
+* **Wave 2 Concept-Cluster Pipeline:** Cluster boards (`gaussboard://`) attach `cluster_slug` and `notebooklm_media_refs` pointing to `E:\Books\_notebooklm\<cluster-slug>\` (Gemini Notebook slides, mind maps, audio/video overviews) linked by `xref_id`, keeping heavy binary artifacts out of `.gaussboard` archives and synced vault folders.
+* **External-URI Guard:** `src/js/core/boardrefs.js` wikilink/URI navigation and main-process external link handlers (`src/js/platform/security.cjs :: safeExternalUrl`) enforce user confirmation before opening external URIs, preventing accidental or untrusted launches.
+* **User Intention (Non-Negotiable):** Editing a board, card, diagram, or lecture transcript must update cross-references across the sibling apps without duplicate Anki cards, broken deep links, copied binary bloat, or silent overwrite conflicts.
+* **Visual / UI Behavior:** Sidebar actions push the current board to the ecosystem, search the RAG index, or hand a context bundle to DeepTutor (liveness checked via `/health/live`). Incoming `gaussboard://` links open the referenced object directly, and the CLI supports inspect, Markdown export, and Canvas export with JSON output before any window is created.
 * **Verified By:** `node --test test/ecosystem-bridges.test.mjs`
 * **Code Anchors:**
   * `src/js/core/pentagram-sync.js :: buildBoardSyncBundle`
+  * `src/js/core/pentagram-sync.js :: syncBoardToEcosystem`
   * `src/js/core/anki.js :: syncBoardToAnki`
+  * `src/js/core/anki.js :: exportBoardToPracticeBank`
+  * `src/js/core/markdown-sidecar.js :: collectBoardSidecarMetadata`
+  * `src/js/core/boardrefs.js :: executeWikilinkAction`
+  * `src/js/platform/security.cjs :: safeExternalUrl`
   * `electron/rag-bridge.cjs :: postRagIngestEvent`
   * `electron/rag-bridge.cjs :: searchRagEcosystem`
   * `electron/triarchy-bridge.cjs :: syncToObsidianVault`

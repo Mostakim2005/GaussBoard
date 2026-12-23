@@ -380,10 +380,10 @@ class MainActivity : ComponentActivity() {
     return true
   }
   fun openReleases(raw: String): Boolean {
-    val url = raw.ifEmpty { "https://github.com/Mostakim2005/GazBoard/releases" }
+    val url = raw.ifEmpty { "https://github.com/Mostakim2005/GaussBoard/releases" }
     val uri = Uri.parse(url)
     require(uri.scheme == "https" && uri.host == "github.com" &&
-      (uri.path == "/Mostakim2005/GazBoard/releases" || uri.path?.startsWith("/Mostakim2005/GazBoard/releases/tag/") == true))
+      (uri.path == "/Mostakim2005/GaussBoard/releases" || uri.path?.startsWith("/Mostakim2005/GaussBoard/releases/tag/") == true))
     onMain { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
     return true
   }

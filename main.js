@@ -9,6 +9,7 @@ const { pathToFileURL } = require('node:url');
 const crypto = require('node:crypto');
 const { Readable } = require('node:stream');
 const StorageLocation = require('./storage-location.js');
+const Instance = require('./instance.js');
 const { isPathWithin } = require('./src/js/platform/path-security.cjs');
 const { resolveCommonLibrariesDir, getEcosystemServices } = require('./electron/global-resources.cjs');
 const mermaidBridge = require('./electron/mermaid-bridge.cjs');
@@ -419,6 +420,254 @@ async function writeAtomicParts(file, parts) {
       await new Promise((r) => setTimeout(r, 25 * (attempt + 1)));
     }
   }
+}
+
+async function copyFileAtomic(src, dest) {
+  const tmp = `${dest}.${process.pid}.${Date.now()}.${++writeSequence}.tmp`;
+  await fsp.copyFile(src, tmp);
+  const fh = await fsp.open(tmp, 'r+');
+  try { await fh.sync(); } finally { await fh.close().catch(() => {}); }
+  const RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      await fsp.rename(tmp, dest);
+      return;
+    } catch (e) {
+      if (!RETRY_CODES.has(e?.code) || attempt === 4) {
+        await fsp.rm(tmp, { force: true }).catch(() => {});
+        throw e;
+      }
+      await new Promise((r) => setTimeout(r, 25 * (attempt + 1)));
+    }
+  }
+}
+
+/*
+ * Safety copies: one spare of every board (and its content-addressed media) kept
+ * outside the boards folder, protecting against cloud-drive truncation or zero-fill.
+ */
+const defaultSafetyDir = () => path.join(app.getPath('userData'), 'safety-copies');
+const safetyConfigFile = () => path.join(app.getPath('userData'), 'safety-location.json');
+let safetyCfg;
+function readSafetyCfg() {
+  if (safetyCfg === undefined) {
+    safetyCfg = {};
+    try {
+      const cfg = JSON.parse(fs.readFileSync(safetyConfigFile(), 'utf8'));
+      if (cfg && typeof cfg === 'object') {
+        if (typeof cfg.dir === 'string' && path.isAbsolute(cfg.dir)) safetyCfg.dir = path.resolve(cfg.dir);
+        if (cfg.off === true) safetyCfg.off = true;
+      }
+    } catch { /* default: on in userData/safety-copies */ }
+  }
+  return safetyCfg;
+}
+async function writeSafetyCfg(next) {
+  safetyCfg = { ...(next.dir ? { dir: next.dir } : {}), ...(next.off ? { off: true } : {}) };
+  if (!safetyCfg.dir && !safetyCfg.off) await fsp.rm(safetyConfigFile(), { force: true });
+  else await writeAtomic(safetyConfigFile(), JSON.stringify({ version: 1, ...safetyCfg }, null, 2));
+}
+const chosenSafetyDir = () => readSafetyCfg().dir || null;
+const safetyOff = () => readSafetyCfg().off === true;
+let safetyDirSeen = { dir: null, at: 0, ok: false };
+function safetyDir() {
+  const chosen = chosenSafetyDir();
+  if (!chosen) return defaultSafetyDir();
+  if (safetyDirSeen.dir === chosen && Date.now() - safetyDirSeen.at < 30000) return safetyDirSeen.ok ? chosen : defaultSafetyDir();
+  let ok = false;
+  try { ok = fs.statSync(chosen).isDirectory(); } catch { ok = false; }
+  safetyDirSeen = { dir: chosen, at: Date.now(), ok };
+  return ok ? chosen : defaultSafetyDir();
+}
+const SAFETY_FOLDER_NAME = 'GaussBoard safety copies';
+const LEGACY_SAFETY_FOLDER_NAME = 'GazBoard safety copies';
+const safetyFolderFor = (picked) => {
+  const base = path.basename(path.resolve(picked)).toLowerCase();
+  if (base === SAFETY_FOLDER_NAME.toLowerCase() || base === LEGACY_SAFETY_FOLDER_NAME.toLowerCase()) return path.resolve(picked);
+  return path.join(path.resolve(picked), SAFETY_FOLDER_NAME);
+};
+async function safetyInfo() {
+  const dir = safetyDir();
+  const sizeOf = async (folder, keep) => {
+    let n = 0, b = 0;
+    try {
+      for (const f of await fsp.readdir(folder)) {
+        if (!keep(f)) continue;
+        try { b += (await fsp.stat(path.join(folder, f))).size; n++; } catch {}
+      }
+    } catch {}
+    return { n, b };
+  };
+  const boardSpares = await sizeOf(dir, (f) => f.endsWith('.json'));
+  const spareAssets = await sizeOf(path.join(dir, 'assets'), (f) => ASSET_NAME.test(f));
+  const boardFiles = await sizeOf(dataDir(), (f) => f.endsWith('.json') && f !== 'folders.json');
+  const media = await sizeOf(assetsDir(), (f) => ASSET_NAME.test(f));
+  const chosen = chosenSafetyDir();
+  return {
+    dir, custom: !!chosen, missing: !!chosen && path.resolve(dir) !== chosen, off: safetyOff(),
+    count: boardSpares.n, bytes: boardSpares.b + spareAssets.b, media: spareAssets.n,
+    boards: boardFiles.n, boardsBytes: boardFiles.b + media.b, boardMedia: media.n
+  };
+}
+async function moveSafetyCopies(target, reset = false) {
+  const to = reset ? defaultSafetyDir() : safetyFolderFor(target);
+  const within = (parent, child) => { const rel = path.relative(parent, child); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
+  if (!reset) {
+    if (typeof target !== 'string' || !path.isAbsolute(target)) return { ok: false, error: 'Choose a folder.' };
+    if (within(path.resolve(dataDir()), to) || within(to, path.resolve(dataDir()))) {
+      return { ok: false, error: 'Choose a folder outside the boards folder: the safety copies are there for when the boards folder breaks.' };
+    }
+    if (within(path.resolve(app.getAppPath()), to)) return { ok: false, error: 'Choose a folder outside the GaussBoard application.' };
+  }
+  const from = safetyDir();
+  try {
+    await fsp.mkdir(to, { recursive: true });
+    const probe = path.join(to, '.gaussboard-write-test');
+    await fsp.writeFile(probe, '');
+    await fsp.rm(probe, { force: true });
+  } catch (e) { return { ok: false, error: 'That folder cannot be written to (' + (e.code || e.message) + ').' }; }
+  let moved = 0;
+  if (path.resolve(from) !== path.resolve(to)) {
+    let files = [];
+    try { files = (await fsp.readdir(from)).filter((f) => f.endsWith('.json')); } catch {}
+    try {
+      for (const f of files) { await copyFileAtomic(path.join(from, f), path.join(to, f)); moved++; }
+      const fromMedia = path.join(from, 'assets'), toMedia = path.join(to, 'assets');
+      let media = [];
+      try { media = (await fsp.readdir(fromMedia)).filter((f) => ASSET_NAME.test(f)); } catch {}
+      if (media.length) await fsp.mkdir(toMedia, { recursive: true });
+      for (const f of media) await copyFileAtomic(path.join(fromMedia, f), path.join(toMedia, f));
+    } catch (e) { return { ok: false, error: 'Could not copy the safety copies there (' + (e.code || e.message) + '). Nothing was changed.' }; }
+    for (const f of files) await fsp.rm(path.join(from, f), { force: true }).catch(() => {});
+    await fsp.rm(path.join(from, 'assets'), { recursive: true, force: true }).catch(() => {});
+  }
+  await writeSafetyCfg({ ...readSafetyCfg(), dir: reset ? null : to });
+  safetyDirSeen = { dir: reset ? null : to, at: Date.now(), ok: true };
+  return { ok: true, dir: to, moved };
+}
+const safetyTaken = new Set();
+const mediaSpared = new Set();
+const assetHashCache = new Map(); // filePath -> { mtimeMs, size, ok }
+const spareMediaDir = () => path.join(safetyDir(), 'assets');
+async function fileMatchesName(file, name) {
+  const want = name.split('.')[0].toLowerCase();
+  return new Promise((resolve) => {
+    const h = crypto.createHash('sha256');
+    const rs = fs.createReadStream(file, { highWaterMark: 256 * 1024 });
+    rs.on('data', (chunk) => h.update(chunk));
+    rs.on('error', () => resolve(false));
+    rs.on('end', () => resolve(h.digest('hex') === want));
+  });
+}
+async function bytesMatchName(buf, name) {
+  const h = crypto.createHash('sha256'), step = 1024 * 1024;
+  for (let i = 0; i < buf.length; i += step) {
+    h.update(buf.subarray(i, i + step));
+    if (i + step < buf.length) await new Promise((r) => setImmediate(r));
+  }
+  return h.digest('hex') === name.split('.')[0].toLowerCase();
+}
+async function spareMedia(name) {
+  if (safetyOff() || !ASSET_NAME.test(name) || mediaSpared.has(name)) return false;
+  const dest = path.join(spareMediaDir(), name);
+  try { await fsp.access(dest); mediaSpared.add(name); return false; } catch {}
+  const src = path.join(assetsDir(), name);
+  if (!(await fileMatchesName(src, name))) return false;
+  try {
+    await fsp.mkdir(spareMediaDir(), { recursive: true });
+    await copyFileAtomic(src, dest);
+    mediaSpared.add(name);
+    return true;
+  } catch { return false; }
+}
+async function mediaFromSpare(name) {
+  const spare = path.join(spareMediaDir(), name);
+  if (!(await fileMatchesName(spare, name))) return null;
+  const buf = await fsp.readFile(spare).catch(() => null);
+  if (!buf) return null;
+  const dest = path.join(assetsDir(), name);
+  fsp.mkdir(assetsDir(), { recursive: true })
+    .then(() => copyFileAtomic(spare, dest))
+    .then(() => fsp.stat(dest).then((st) => assetHashCache.set(dest, { mtimeMs: st.mtimeMs, size: st.size, ok: true })))
+    .catch(() => {});
+  return buf;
+}
+async function setSafetyOff(off) {
+  await writeSafetyCfg({ ...readSafetyCfg(), off: !!off });
+  if (off) {
+    const dir = safetyDir();
+    try { for (const f of await fsp.readdir(dir)) if (f.endsWith('.json')) await fsp.rm(path.join(dir, f), { force: true }).catch(() => {}); } catch {}
+    await fsp.rm(path.join(dir, 'assets'), { recursive: true, force: true }).catch(() => {});
+    safetyTaken.clear(); mediaSpared.clear(); assetHashCache.clear();
+  }
+  return { ok: true, off: !!off };
+}
+const SAFETY_PAUSE_MS = process.argv.includes('--smoke') ? 5 : 250;
+let safetyBackfilling = false;
+async function backfillSafetyCopies() {
+  if (safetyBackfilling || safetyOff()) return;
+  safetyBackfilling = true;
+  try {
+    const dir = dataDir();
+    let files = [];
+    try { files = (await fsp.readdir(dir)).filter((f) => f.endsWith('.json') && f !== 'folders.json'); } catch { return; }
+    for (const f of files) {
+      if (safetyOff() || dir !== dataDir()) return;
+      while (storageSwitching) await new Promise((r) => setTimeout(r, 1000));
+      try {
+        const file = path.join(dir, f), dest = path.join(safetyDir(), f);
+        const st = await fsp.stat(file);
+        const have = await fsp.stat(dest).catch(() => null);
+        if (have && have.mtimeMs >= st.mtimeMs) continue;
+        if (!(await looksWhole(file))) continue;
+        await fsp.mkdir(safetyDir(), { recursive: true });
+        await copyFileAtomic(file, dest);
+        safetyTaken.add(dir + '|' + path.basename(f, '.json'));
+      } catch {}
+      await new Promise((r) => setTimeout(r, SAFETY_PAUSE_MS));
+    }
+    let media = [];
+    try { media = (await fsp.readdir(assetsDir())).filter((f) => ASSET_NAME.test(f)); } catch {}
+    for (const f of media) {
+      if (safetyOff() || dir !== dataDir()) return;
+      while (storageSwitching) await new Promise((r) => setTimeout(r, 1000));
+      if (await spareMedia(f)) await new Promise((r) => setTimeout(r, SAFETY_PAUSE_MS));
+    }
+  } finally { safetyBackfilling = false; }
+}
+function scheduleSafetyCatchUp() {
+  if (process.argv.includes('--smoke')) return;
+  setTimeout(() => { if (!safetyOff() && fs.existsSync(safetyDir())) backfillSafetyCopies().catch(() => {}); }, 60000);
+}
+function keepOpenedBoard(dir, id) {
+  const key = dir + '|' + id;
+  if (safetyOff() || safetyTaken.has(key)) return;
+  setTimeout(() => { takeSafetyCopy(dir, id).catch(() => {}); }, process.argv.includes('--smoke') ? 200 : 8000);
+}
+async function looksWhole(file) {
+  let fh;
+  try {
+    fh = await fsp.open(file, 'r');
+    const { size } = await fh.stat();
+    if (size < 2) return false;
+    const n = Math.min(256, size);
+    const head = Buffer.alloc(n), tail = Buffer.alloc(n);
+    await fh.read(head, 0, n, 0);
+    await fh.read(tail, 0, n, size - n);
+    if (tail.includes(0)) return false;
+    return head.toString('utf8').trimStart().startsWith('{') && tail.toString('utf8').trimEnd().endsWith('}');
+  } catch { return false; } finally { await fh?.close().catch(() => {}); }
+}
+async function takeSafetyCopy(dir, id) {
+  const key = dir + '|' + id;
+  if (safetyOff() || safetyTaken.has(key)) return;
+  try {
+    const file = path.join(dir, id + '.json');
+    if (!(await looksWhole(file))) return;
+    await fsp.mkdir(safetyDir(), { recursive: true });
+    await copyFileAtomic(file, path.join(safetyDir(), id + '.json'));
+    safetyTaken.add(key);
+  } catch (e) { console.warn('[safety] no copy of', id, e?.message || e); }
 }
 
 async function writeAtomic(file, text) {
@@ -1747,6 +1996,21 @@ function ipc() {
     return u ? u.takeNote() : null;
   });
 
+  handleIpc('safety:get', () => safetyInfo());
+  handleIpc('safety:choose', async () => {
+    const r = await dialog.showOpenDialog(mainWindow, {
+      title: 'Choose where GaussBoard keeps safety copies', properties: ['openDirectory', 'createDirectory'], defaultPath: safetyDir()
+    });
+    if (r.canceled || !r.filePaths[0]) return { canceled: true };
+    return moveSafetyCopies(r.filePaths[0]);
+  });
+  handleIpc('safety:apply', (_e, dir) => withStorageWrite(() => moveSafetyCopies(dir)));
+  handleIpc('safety:reset', () => withStorageWrite(() => moveSafetyCopies(null, true)));
+  handleIpc('safety:setOff', (_e, off) => withStorageWrite(() => setSafetyOff(off)));
+  handleIpc('safety:backfill', () => { backfillSafetyCopies().catch(() => {}); return { started: true }; });
+  handleIpc('safety:busy', () => safetyBackfilling);
+  handleIpc('safety:open', async () => { const d = safetyDir(); await fsp.mkdir(d, { recursive: true }).catch(() => {}); return shell.openPath(d); });
+
   /* --- board persistence --- */
   handleIpc('boards:list', async () => {
     await ensureDataDir();
@@ -1779,7 +2043,13 @@ function ipc() {
         };
         index[f] = { mtime: st.mtimeMs, size: st.size, meta };
         out.push({ ...meta, modified: st.mtimeMs });
-      } catch {}
+      } catch {
+        try {
+          const st = await fsp.stat(path.join(dir, f));
+          const was = index[f];
+          if (st && was && was.meta) out.push({ ...was.meta, modified: st.mtimeMs, damaged: true });
+        } catch {}
+      }
     };
     for (let i = 0; i < files.length; i += 6) await Promise.all(files.slice(i, i + 6).map(one));
     for (const f of Object.keys(index)) if (!seen.has(f)) { delete index[f]; changed = true; }
@@ -1788,12 +2058,34 @@ function ipc() {
   });
   const safeBoardId = (id) => typeof id === 'string' && id.length > 0 && id.length <= 200
     && !/[\\/:*?"<>|\u0000-\u001f]/.test(id) && !id.startsWith('.') && id.trim() === id;
+  handleIpc('boards:check', async (_e, id) => {
+    if (!safeBoardId(id)) return { state: 'missing', safety: null };
+    let state = 'ok';
+    try {
+      const raw = JSON.parse(await fsp.readFile(path.join(dataDir(), id + '.json'), 'utf8'));
+      if (!StorageLocation.isBoardFile(raw)) state = 'damaged';
+    } catch (e) {
+      state = e?.code === 'ENOENT' ? 'missing' : (e instanceof SyntaxError ? 'damaged' : 'unreadable');
+    }
+    let safety = null;
+    try { safety = (await fsp.stat(path.join(safetyDir(), id + '.json'))).mtimeMs; } catch {}
+    return { state, safety };
+  });
+  handleIpc('boards:loadSafety', async (_e, id) => {
+    if (!safeBoardId(id)) return null;
+    try {
+      const raw = JSON.parse(await fsp.readFile(path.join(safetyDir(), id + '.json'), 'utf8'));
+      return StorageLocation.isBoardFile(raw) ? raw : null;
+    } catch { return null; }
+  });
   handleIpc('boards:load', async (_e, id) => {
     await ensureDataDir();
     if (!safeBoardId(id)) return null;
     try {
       const raw = JSON.parse(await fsp.readFile(path.join(dataDir(), id + '.json'), 'utf8'));
-      return StorageLocation.isBoardFile(raw) ? raw : null;
+      if (!StorageLocation.isBoardFile(raw)) return null;
+      keepOpenedBoard(dataDir(), id);
+      return raw;
     } catch { return null; }
   });
   async function saveBoardFile(event, id, write, moveLast) {
@@ -1801,6 +2093,7 @@ function ipc() {
     if (!safeBoardId(id)) return false;
     const dir = dataDir();
     if (boardIndexes.has(dir)) delete boardIndexes.get(dir)[id + '.json'];
+    await takeSafetyCopy(dir, id);
     await Promise.all([
       write(path.join(dir, id + '.json')),
       moveLast ? setLastBoard(id, dir) : Promise.resolve()
@@ -1861,18 +2154,34 @@ function ipc() {
       // already stored: the name IS the contents, so there is nothing to do
       try { await fsp.access(file); return { id }; } catch { /* first time */ }
       await writeAtomic(file, d.buf);
+      if (!safetyOff()) setTimeout(() => { spareMedia(id).catch(() => {}); }, process.argv.includes('--smoke') ? 50 : 5000);
       return { id };
     } catch { return null; }
   }));
 
-  /** Read one picture back as a data: URL. Null when it is not there. */
+  /** Read one picture back as a data: URL, auto-healing from safety copy if missing/corrupt (cached SHA-256). */
   handleIpc('assets:get', async (_e, id) => {
     if (!ASSET_NAME.test(String(id || ''))) return null;
+    const file = path.join(assetsDir(), id);
+    let buf = null, ok = false;
     try {
-      const buf = await fsp.readFile(path.join(assetsDir(), id));
-      const mime = ASSET_MIME[String(id).split('.').pop()] || 'application/octet-stream';
-      return 'data:' + mime + ';base64,' + buf.toString('base64');
-    } catch { return null; }
+      const st = await fsp.stat(file);
+      buf = await fsp.readFile(file);
+      const cached = assetHashCache.get(file);
+      if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size && cached.ok) {
+        ok = true;
+      } else {
+        ok = await bytesMatchName(buf, id);
+        assetHashCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, ok });
+      }
+    } catch { buf = null; ok = false; }
+    if (!safetyOff() && (!buf || !ok)) {
+      const spare = await mediaFromSpare(id).catch(() => null);
+      if (spare) { buf = spare; ok = true; }
+    }
+    if (!buf) return null;
+    const mime = ASSET_MIME[String(id).split('.').pop()] || 'application/octet-stream';
+    return 'data:' + mime + ';base64,' + buf.toString('base64');
   });
 
   /** Which of these are already stored. Used to avoid sending bytes needlessly. */
@@ -2101,7 +2410,10 @@ function ipc() {
       }
       if (text !== null) { try { const raw = JSON.parse(text); if (StorageLocation.isBoardFile(raw)) doc = raw; } catch { doc = null; } }
       if (asked) startupMark('last board ready to hand over');
-      if (doc) return asText ? { json: text, reason: 'pointer' } : { board: doc, reason: 'pointer' };
+      if (doc) {
+        keepOpenedBoard(dataDir(), wanted);
+        return asText ? { json: text, reason: 'pointer' } : { board: doc, reason: 'pointer' };
+      }
     }
     // pointer missing or stale - fall back to the newest board that has anything in it
     const files = (await fsp.readdir(dataDir())).filter((f) => f.endsWith('.json'));
@@ -2129,6 +2441,7 @@ function ipc() {
     let isBoard = false;
     try { isBoard = safeBoardId(id) && StorageLocation.isBoardFile(JSON.parse(await fsp.readFile(file, 'utf8'))); } catch {}
     if (isBoard) { try { await fsp.unlink(file); ok = true; } catch { ok = false; } }
+    if (ok) await fsp.rm(path.join(safetyDir(), String(id) + '.json'), { force: true }).catch(() => {});
     try { if (await getLastBoard() === id) await setLastBoard(null); } catch {}
     return ok;
   }));
@@ -2218,7 +2531,8 @@ if (isHeadlessCli) {
 }
 // One window owns the app; a second launch (or a double-clicked .gazboard
 // file) hands its argument to the running instance instead.
-const singleInstance = isHeadlessCli ? false : (process.argv.includes('--smoke') ? true : app.requestSingleInstanceLock());
+const handoverToken = Instance.newToken();
+const singleInstance = isHeadlessCli ? false : (process.argv.includes('--smoke') ? true : app.requestSingleInstanceLock({ token: handoverToken }));
 
 async function prepareConfiguredStorage() {
   if (!storedStorageLocation) return;
@@ -2291,25 +2605,59 @@ function writeStartupTimes(extra = {}) {
   fsp.writeFile(path.join(app.getPath('userData'), 'startup-time.txt'), lines.join('\n') + '\n').catch(() => {});
 }
 
+async function whenAnotherIsRunning() {
+  const dir = app.getPath('userData');
+  if (await Instance.waitForAck(dir, handoverToken, 4000)) { app.quit(); return; }
+  const id = Instance.readIdentity(dir);
+  if (process.argv.includes('--after-stuck') || !id || !Instance.isAlive(id.pid)) {
+    await dialog.showMessageBox({
+      type: 'warning', title: 'GaussBoard', message: 'GaussBoard is already running but is not answering.',
+      detail: 'Restart the computer, or close GaussBoard in Task Manager, then open it again.', buttons: ['OK']
+    });
+    app.quit(); return;
+  }
+  const r = await dialog.showMessageBox({
+    type: 'warning', title: 'GaussBoard', message: 'An earlier GaussBoard is stuck and not responding.',
+    detail: 'It may have been left running when the computer went to sleep. Close it and open GaussBoard again? Anything it had not saved yet may be lost.',
+    buttons: ['Close it and open GaussBoard', 'Cancel'], defaultId: 0, cancelId: 1
+  });
+  if (r.response !== 0) { app.quit(); return; }
+  await Instance.endStuck(id.pid);
+  app.relaunch({ args: process.argv.slice(1).concat('--after-stuck') });
+  app.exit(0);
+}
+
+let quitting = false, relaunchAsked = false;
+function onSecondInstance(argv, additionalData) {
+  Instance.acknowledge(app.getPath('userData'), additionalData && additionalData.token);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  } else if (quitting) {
+    if (!relaunchAsked) { relaunchAsked = true; app.relaunch(); }
+    return;
+  } else if (app.isReady()) {
+    createWindow();
+  }
+  const dl = triarchyBridge.deepLinkFromArgv(argv);
+  if (dl) openDeepLink(dl);
+  else openBoardPath(boardFileFromArgv(argv));
+}
+
 if (isHeadlessCli) {
   // Handled above without opening a GUI window or acquiring the single-instance lock.
 } else if (!singleInstance) {
-  app.quit();
+  app.whenReady().then(() => whenAnotherIsRunning()).catch(() => app.quit());
 } else {
-  app.on('second-instance', (_e, argv) => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
-    const dl = triarchyBridge.deepLinkFromArgv(argv);
-    if (dl) openDeepLink(dl);
-    else openBoardPath(boardFileFromArgv(argv));
-  });
+  app.on('second-instance', (_e, argv, _cwd, additionalData) => onSecondInstance(argv, additionalData));
 
   app.on('open-file', (e, filePath) => { e.preventDefault(); openBoardPath(filePath); });   // macOS
   app.on('open-url', (e, url) => { e.preventDefault(); openDeepLink(url); });
 
   app.whenReady().then(async () => {
+    Instance.writeIdentity(app.getPath('userData'));
+    scheduleSafetyCatchUp();
     startupMark('Electron ready');
     const MEDIA_PERMISSIONS = new Set(['media', 'microphone', 'audioCapture']);
     session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
@@ -2351,6 +2699,7 @@ if (isHeadlessCli) {
  */
 let flushed = false;
 app.on('before-quit', (e) => {
+  quitting = true;
   if (flushed || !mainWindow || mainWindow.isDestroyed()) return;
   e.preventDefault();
   const finish = () => { if (flushed) return; flushed = true; app.quit(); };
@@ -2366,6 +2715,7 @@ app.on('will-quit', () => {
   if (updaterInstance) { try { updaterInstance.onQuit(); } catch { /* the old version stays */ } }
   declineAllPending();
   if (syncService) { try { syncService.stop(); } catch {} }
+  if (!process.argv.includes('--smoke')) setTimeout(() => app.exit(0), 6000);
 });
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

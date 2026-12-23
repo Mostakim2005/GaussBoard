@@ -6133,3 +6133,50 @@ body.presenting #pagestrip { display: none; }
     scroll-behavior: auto !important;
   }
 }
+
+/* Class timer end-time line (ui/timer.js, GazBoard 1aa63f8) */
+#classTimer .ct-face { display: flex; flex-direction: column; align-items: flex-start; }
+#classTimer .ct-row { display: flex; align-items: center; gap: 8px; }
+#classTimer .ct-ends { font-size: clamp(15px, 2vw, 26px); line-height: 1.15; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; margin: 0 0 6px 8px; }
+#classTimer .ct-ends:empty { display: none; }
+#classTimer.ct-low .ct-ends, #classTimer.ct-done .ct-ends { color: #d13438; }
+
+/* The Bin in My boards: deleted boards waiting 30 days (core/bin.js) */
+.side-bin { border-top: 1px solid var(--stroke); border-radius: 0 0 8px 8px; padding-top: 10px; }
+.bin-tile { cursor: default; }
+.bin-tile .bt-thumb { opacity: .72; filter: grayscale(.35); }
+.bin-tile .bt-name, .bin-tile .bt-date { padding-left: 12px; padding-right: 12px; }
+.bin-tile .bin-left, .bin-row .bin-left { color: var(--danger); }
+.bin-buttons { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px 12px; }
+.bin-buttons .btn { min-height: 36px; flex: 1 1 auto; }
+.bin-list { display: flex; flex-direction: column; }
+.bin-row { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 2px; border-bottom: 1px solid var(--stroke); }
+.bin-row .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bin-row .bt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bin-row .bin-buttons { padding: 0; flex-wrap: nowrap; }
+.bin-row .bin-buttons .btn { flex: 1 1 0; }
+.bin-row-link { display: flex; align-items: center; gap: 10px; }
+.bin-tile .bt-date:not(.bin-left), .bin-tile .bin-left { padding-bottom: 0; }
+.bin-row .bt-name, .bin-row .bt-date { padding: 0; }
+
+/* Voice notes (ui/voice.js): recording bar and playback pill */
+.vn-bar {
+  position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 60;
+  display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; max-width: calc(100vw - 24px);
+  background: var(--surface); color: var(--text); border: 1px solid var(--stroke);
+  border-radius: 999px; box-shadow: var(--shadow-2); font-size: 13px; white-space: nowrap;
+}
+.vn-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #d13438; animation: vn-pulse 1.4s ease-in-out infinite; }
+@keyframes vn-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
+.vn-label { font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.vn-time { font-variant-numeric: tabular-nums; color: var(--text-2); }
+.vn-level { flex: none; display: flex; align-items: center; gap: 2px; height: 16px; }
+.vn-level i { display: block; width: 3px; height: 100%; border-radius: 2px; background: #7b5cd6; transform-origin: center; }
+.vn-bar .btn { flex: none; min-height: 32px; padding: 0 12px; }
+.vn-bar.paused .vn-dot { animation: none; background: var(--text-2); }
+.vn-bar.paused .vn-level i { opacity: .45; }
+@media (max-width: 520px) { .vn-label { display: none; } }
+@media (prefers-reduced-motion: reduce) { .vn-dot { animation: none; } }
+
+/* Presenter laser button active state (ui/present.js) */
+#presentbar [data-present="laser"].on { color: #ff2d2d; }

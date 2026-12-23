@@ -55,9 +55,27 @@ function readJsonSafe(filePath) {
   return null;
 }
 
+function parseSemver(version) {
+  const parts = String(version || '').trim().replace(/^v/i, '').split('.').map((p) => {
+    const m = /^(\d+)/.exec(p);
+    return m ? Number.parseInt(m[1], 10) : 0;
+  });
+  return [parts[0] || 0, parts[1] || 0, parts[2] || 0];
+}
+
+function compareSemver(a, b) {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  for (let i = 0; i < 3; i++) {
+    if (pa[i] !== pb[i]) return pa[i] - pb[i];
+  }
+  return 0;
+}
+
 /**
- * Merge local repo catalog with global SharedLibraries manifest so new
- * downloadable libraries (like roughjs) appear alongside user-installed entries.
+ * Merge local repo catalog with global SharedLibraries manifest so newer
+ * bundled metadata is never clobbered by a stale SharedLibraries index, while
+ * preserving user-installed entries and on-disk sharedPath locations.
  */
 function loadMergedManifest(srcRoot) {
   const sharedDir = resolveCommonLibrariesDir();
@@ -65,8 +83,11 @@ function loadMergedManifest(srcRoot) {
   const localPath = path.join(srcRoot, 'vendor', 'libraries.json');
   const common = readJsonSafe(commonPath);
   const local = readJsonSafe(localPath);
-  const base = common || local;
-  if (!base) return null;
+  if (!common && !local) return null;
+
+  const localManifestNewerOrEqual = !common
+    || (!!local && compareSemver(local.manifestVersion, common.manifestVersion) >= 0);
+  const base = localManifestNewerOrEqual ? (local || common) : common;
 
   const byId = new Map();
   const order = [];
@@ -79,14 +100,28 @@ function loadMergedManifest(srcRoot) {
     if (!lib?.id) continue;
     if (byId.has(lib.id)) {
       const existing = byId.get(lib.id);
-      byId.set(lib.id, {
-        ...lib,
-        ...existing,
-        downloadUrl: existing.downloadUrl || lib.downloadUrl || null,
-        sharedRelPath: existing.sharedRelPath || lib.sharedRelPath || null,
-        sizeLabel: existing.sizeLabel || lib.sizeLabel || null,
-        optional: existing.optional ?? lib.optional ?? true
-      });
+      const versionCmp = compareSemver(lib.version, existing.version);
+      const preferLocal = versionCmp > 0 || (localManifestNewerOrEqual && versionCmp === 0);
+      if (preferLocal) {
+        byId.set(lib.id, {
+          ...existing,
+          ...lib,
+          sharedPath: existing.sharedPath || lib.sharedPath || null,
+          downloadUrl: lib.downloadUrl || existing.downloadUrl || null,
+          sharedRelPath: lib.sharedRelPath || existing.sharedRelPath || null,
+          sizeLabel: lib.sizeLabel || existing.sizeLabel || null,
+          optional: lib.optional ?? existing.optional ?? true
+        });
+      } else {
+        byId.set(lib.id, {
+          ...lib,
+          ...existing,
+          downloadUrl: existing.downloadUrl || lib.downloadUrl || null,
+          sharedRelPath: existing.sharedRelPath || lib.sharedRelPath || null,
+          sizeLabel: existing.sizeLabel || lib.sizeLabel || null,
+          optional: existing.optional ?? lib.optional ?? true
+        });
+      }
     } else {
       byId.set(lib.id, { ...lib });
       order.push(lib.id);
@@ -237,6 +272,9 @@ async function downloadLibraries(srcRoot, ids = [], onProgress = null) {
         delete updatedEntry.canDownload;
         if (idx >= 0) mergedList[idx] = updatedEntry;
         else mergedList.push(updatedEntry);
+      }
+      if (compareSemver(manifest.manifestVersion, existing.manifestVersion) > 0) {
+        existing.manifestVersion = manifest.manifestVersion;
       }
       existing.rootPath = sharedDir;
       existing.updatedAt = new Date().toISOString();

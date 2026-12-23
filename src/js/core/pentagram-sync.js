@@ -1,7 +1,7 @@
 /**
  * @file pentagram-sync.js
  * @description Orchestrates cross-app Pentagram sync for GaussBoard:
- * - Exports canonical Markdown sidecars + JSON Canvas 1.0 to Obsidian Nihon/Whiteboards/
+ * - Exports canonical Markdown sidecars + JSON Canvas 1.0 to Obsidian Zettelkasten/Whiteboards/
  * - Emits multimodal ingest events (sidecar, canvas, page PNG preview, transcripts) to RAG Manager (:27130)
  * - Sends board context to DeepTutor (:8001)
  */
@@ -16,7 +16,10 @@ export function buildBoardSyncBundle(app, options = {}) {
   const markdown = generateMarkdownSidecar(doc, boardName, {
     xrefId: meta.xrefId,
     updatedAt: meta.updatedAt,
-    diagramPaths: meta.diagramPaths
+    diagramPaths: meta.diagramPaths,
+    clusterSlug: meta.clusterSlug,
+    notebooklmMediaRefs: meta.notebooklmMediaRefs,
+    appVersion: options.appVersion
   });
   const canvas = exportToJsonCanvas(doc);
   const safeStem = String(boardName)
@@ -74,15 +77,27 @@ export async function syncBoardToEcosystem(app, options = {}) {
 
   let rag = null;
   if (typeof boardApi?.ingestToRag === 'function') {
+    const canonicalFilePath = obsidianMd?.path
+      || options.filePath
+      || options.boardPath
+      || app?.store?.filePath
+      || bundle.meta.boardPath
+      || obsidianMd?.vaultRel
+      || null;
+    const rawEvent = options.event_type || options.event || 'updated';
+    const eventType = rawEvent === 'board.synced' ? 'updated' : rawEvent;
     try {
       rag = await boardApi.ingestToRag({
         source_app: 'gaussboard',
-        event: options.event || 'board.synced',
+        file_path: canonicalFilePath,
+        event_type: eventType,
         xref_id: bundle.meta.xrefId,
         source_uri: bundle.meta.sourceUri,
         board_id: bundle.boardId,
         title: bundle.boardName,
         updated_at: bundle.meta.updatedAt,
+        ...(bundle.meta.clusterSlug ? { cluster_slug: bundle.meta.clusterSlug, cluster: bundle.meta.clusterSlug } : {}),
+        ...(bundle.meta.notebooklmMediaRefs.length ? { notebooklm_media_refs: bundle.meta.notebooklmMediaRefs } : {}),
         markdown: bundle.markdown,
         canvas: bundle.canvas,
         obsidian_paths: {
@@ -92,6 +107,7 @@ export async function syncBoardToEcosystem(app, options = {}) {
         page_pngs: bundle.pagePngs,
         transcripts: bundle.transcripts,
         anki_note_ids: bundle.meta.ankiNoteIds,
+        ...(bundle.meta.diagramPaths.length ? { diagram_path: bundle.meta.diagramPaths[0] } : {}),
         diagram_paths: bundle.meta.diagramPaths
       });
     } catch (err) {

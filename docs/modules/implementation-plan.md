@@ -41,6 +41,27 @@ flowchart LR
 | `M14-01` | High *(Phase 4 done)* | `electron/rag-bridge.cjs :: postRagIngestEvent`, `:: searchRagEcosystem`, `:: requestAudioTranscription`, `:: sendToDeepTutor`; `src/js/core/pentagram-sync.js :: syncBoardToEcosystem`, `:: sendBoardContextToDeepTutor` | **Full five-app loop:** emits Markdown + Canvas + ingest event (PNG preview, transcripts, `cluster`/`domain` search forwarding), in-app search modal, Whisper bridge, and DeepTutor handoff. |
 | `M14-02` | Medium *(Phase 3 done)* | `electron/triarchy-bridge.cjs :: checkEcosystemHealth`; `src/js/ui/circuit-workbench.js :: CircuitWorkbenchModal`; `src/js/ui/panels.js :: createPanels` | **UI ripple:** solver-mode selector + collapsible plot/netlist drawer; lazily probed Settings ecosystem health drawer; full 7-locale parity. |
 
+### Pentagram Contract & `gaussboard-auditor` Branch Alignments
+* **Canonical HTTP payload keys:** Aligning `electron/rag-bridge.cjs :: postRagIngestEvent`, `:: searchRagEcosystem`, `:: requestAudioTranscription`, and `src/js/core/pentagram-sync.js :: syncBoardToEcosystem` with `@contract :: pentagram-interop` canonical fields (`file_path`, `event_type`, `top_k`) instead of legacy aliases (`audio_path`, `event`, `limit`).
+* **Health & vault canonicalization:** Aligning `DeepTutor` liveness probes to `/health/live`, canonical Obsidian vault naming to `Zettelkasten` (replacing legacy `Nihon` fallbacks), Practice Engine bank exports to `Practice/Banks/`, and sidecar/event metadata to emit both `diagram_path` and `diagram_paths`.
+* **Scheduler parity:** Current built-in spaced repetition runs FSRS v5 (`src/js/core/fsrs.js :: DEFAULT_FSRS_WEIGHTS`, `:: repeat`); `gaussboard-auditor` aligns cross-app FSRS-6 parameter/export parity with `Anki Pentagram Bridge` (`:8766`), while FSRS-7 review-log persistence is queued in `TEMP_PLAN_gaussboard-auditor-backlog.md`.
+* **External-URI guard:** `src/js/core/boardrefs.js` and main-process external launches (`src/js/platform/security.cjs :: safeExternalUrl`) enforce confirmation before opening non-internal URIs.
+
+### Wave 2 — Concept-Cluster Cloud-to-Local Study Pipeline *(Folded from `TEMP_SYNC_rag-manager.md`, Commit `772a702`)*
+* **Contract source:** `@contract :: pentagram-interop` (`PC Manager/contracts/pentagram-interop.md`) and `PC Manager/initiatives/concept-cluster-study-pipeline.md`.
+* **Canonical media root:** Downloaded Gemini Notebook study artifacts (Slides, Mind Maps, Audio/Video Overviews) live canonically under `E:\Books\_notebooklm\<cluster-slug>\`.
+* **Zero-duplication GaussBoard link rule:** Cluster boards (`gaussboard://`) bind to `cluster_slug` and reference external visual exports (`notebooklm_media_refs` — slides, mind maps, AV overviews) via `xref_id` without copying binary assets into `.gaussboard` archives or synced Obsidian vault folders.
+
+### Frozen Overlapping Modules (Do Not Expand)
+To avoid duplicating specialized sibling apps in the ecosystem, keep these existing modules stable/bugfix-only rather than adding new features:
+
+| Frozen Module | Canonical Ecosystem Owner | Policy |
+| :--- | :--- | :--- |
+| `src/js/core/kanban.js :: KanbanManager` | Obsidian / Life OS | Bugfix-only; do not add boards, sprint analytics, or task sync here. |
+| `src/js/core/dataview.js :: DataviewEngine` | Obsidian / Life OS | Bugfix-only; rich vault queries live in Obsidian Dataview/Bases. |
+| `src/js/ui/academic-dictionary.js :: ACADEMIC_LEXICON` | ESL Reference | Bugfix-only; comprehensive dictionary/etymology lookups belong in ESL Reference. |
+| `src/js/core/technical-linter.js :: REDUNDANT_PHRASES` | Grammar Manager | Bugfix-only; full prose linting and grammar rules belong in Grammar Manager. |
+
 ## 3. Pending & Paused Implementation Queue
 
 ### Queue 1 — Lean Linked Or Attached Single PDF Lazy Render *(Pending)*

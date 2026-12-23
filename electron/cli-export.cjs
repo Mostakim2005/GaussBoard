@@ -180,6 +180,15 @@ function inspectBoard(doc, { inputPath = '', format = 'json', assets = [] } = {}
     ? doc.audioTracks.map((t) => ({ id: t.id || null, name: t.name || null, durationMs: t.durationMs || 0 }))
     : [];
   const boardId = doc?.id || path.basename(String(inputPath || 'board'), path.extname(String(inputPath || '')));
+  const rawClusterSlug = doc?.cluster_slug ?? doc?.clusterSlug;
+  const clusterSlug = typeof rawClusterSlug === 'string' && rawClusterSlug.trim() ? rawClusterSlug.trim() : null;
+  const rawMediaRefs = doc?.notebooklm_media_refs ?? doc?.notebooklmMediaRefs;
+  const notebooklmMediaRefs = Array.isArray(rawMediaRefs)
+    ? [...new Set(rawMediaRefs
+      .filter((ref) => typeof ref === 'string')
+      .map((ref) => ref.trim())
+      .filter((ref) => ref && !/[\r\n\0]/.test(ref) && !/^(?:javascript|data):/i.test(ref)))]
+    : [];
 
   return {
     id: boardId,
@@ -194,6 +203,8 @@ function inspectBoard(doc, { inputPath = '', format = 'json', assets = [] } = {}
     diagramCount,
     videoCount,
     tags: Array.isArray(doc?.tags) ? doc.tags : [],
+    ...(clusterSlug ? { cluster_slug: clusterSlug } : {}),
+    ...(notebooklmMediaRefs.length ? { notebooklm_media_refs: notebooklmMediaRefs } : {}),
     deepLink: `gaussboard://open?board=${encodeURIComponent(String(boardId))}`,
     assets
   };

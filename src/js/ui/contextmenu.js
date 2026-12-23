@@ -239,6 +239,15 @@ export function updateSelectionBar(app, targetObj = null) {
     unlock.style.alignItems = 'center';
     bar.appendChild(unlock);
     if (covers.length) bar.appendChild(revealBtn());
+
+  // Voice note: quick play/pause straight from the selection bar
+  if (sel.length === 1 && sel[0].type === 'voice') {
+    const note = sel[0];
+    const playing = app.voice?.playingId === note.id;
+    const vb = mk(playing ? t('Pause') : t('Play'), playing ? 'pause' : 'play', () => app.voice?.play(note.id));
+    vb.dataset.voiceBarPlay = note.id;
+    bar.appendChild(vb);
+  }
     appendMoreActions(app, bar);
     placeBar(bar, box, false, app);
     return;
@@ -266,6 +275,15 @@ export function updateSelectionBar(app, targetObj = null) {
   }
 
   if (covers.length) bar.appendChild(revealBtn());
+
+  // Voice note: quick play/pause straight from the selection bar
+  if (sel.length === 1 && sel[0].type === 'voice') {
+    const note = sel[0];
+    const playing = app.voice?.playingId === note.id;
+    const vb = mk(playing ? t('Pause') : t('Play'), playing ? 'pause' : 'play', () => app.voice?.play(note.id));
+    vb.dataset.voiceBarPlay = note.id;
+    bar.appendChild(vb);
+  }
 
   // arrows & lines: straight, elbow or curved, heads (none, end, both), thickness, and arrowhead size
   const isLinearShape = (o) => o.type === 'shape' && ['line', 'arrow', 'doubleArrow'].includes(o.kind);
@@ -447,6 +465,26 @@ function appendMoreActions(app, bar) {
     showContextMenu(app, { clientX: r.left + r.width - 12, clientY: r.bottom + 4 }, true);
   });
   bar.appendChild(button);
+}
+
+/** Update the selection bar's voice Play/Pause icon & label without rebuilding the bar. */
+export function syncVoiceButton(app) {
+  const b = document.querySelector('#ctxbar [data-voice-bar-play]');
+  if (!b) return;
+  const playing = app.voice?.playingId === b.dataset.voiceBarPlay;
+  const title = playing ? t('Pause') : t('Play');
+  if (b.title === title) return;
+  b.title = title;
+  b.setAttribute('aria-label', title);
+  b.innerHTML = icon(playing ? 'pause' : 'play', 17);
+}
+
+/** Reposition the selection bar while a selected voice pill animates open/closed. */
+export function followSelectionBar(app) {
+  const bar = document.getElementById('ctxbar');
+  if (!bar || !bar.classList.contains('show') || bar.dataset.mode === 'format' || app.textEditor?.active) return;
+  const box = app.surface?.selectionScreenBox?.(10);
+  if (box) placeBar(bar, box, !!app.interaction?.selectionHasDots?.(), app);
 }
 
 function placeBar(bar, box, dots = false, app = null) {

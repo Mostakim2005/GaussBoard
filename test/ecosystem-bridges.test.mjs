@@ -10,7 +10,7 @@ import zlib from 'node:zlib';
 
 import { generateMarkdownSidecar } from '../src/js/core/markdown-sidecar.js';
 import { searchSubtitleCues } from '../src/js/ui/subtitles.js';
-import { syncBoardToAnki, generatePracticeEngineBank } from '../src/js/core/anki.js';
+import { syncBoardToAnki, generatePracticeEngineBank, exportBoardToPracticeBank } from '../src/js/core/anki.js';
 import { prepareLocalVideoSource } from '../src/js/insert.js';
 import { IndustrialCircuitSim } from '../src/js/core/circuit-sim.js';
 import { SpiceEngine, SOLVER_MODES, generateSpiceNetlist } from '../src/js/core/spice-engine.js';
@@ -25,6 +25,7 @@ const triarchyBridge = require(path.join(ROOT, 'electron', 'triarchy-bridge.cjs'
 const cliExport = require(path.join(ROOT, 'electron', 'cli-export.cjs'));
 const spiceBridge = require(path.join(ROOT, 'electron', 'spice-bridge.cjs'));
 const ragBridge = require(path.join(ROOT, 'electron', 'rag-bridge.cjs'));
+const libraryManager = require(path.join(ROOT, 'electron', 'library-manager.cjs'));
 
 test('Patch 07: global shared libraries resolver honors env override and prunes dead vendor SW entries', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gb-libs-'));
@@ -380,6 +381,9 @@ test('Phase 2 M12-01: syncBoardToAnki deduplicates via ankiNoteId/updateNoteFiel
     assert.ok(actions.includes('updateNoteFields'));
     assert.equal(storedNotes.get(1700000001).fields.Front, 'KVL Updated');
 
+    assert.equal(storedNotes.get(1700000001).tags.includes('gaussboard'), true);
+    assert.equal(storedNotes.get(1700000001).tags.includes('gazboard'), false);
+
     const bank = generatePracticeEngineBank(app);
     assert.equal(bank.count, 2);
     assert.match(bank.markdown, /source_app: gaussboard/);
@@ -388,6 +392,24 @@ test('Phase 2 M12-01: syncBoardToAnki deduplicates via ankiNoteId/updateNoteFiel
     assert.match(bank.markdown, /> > \[!answer\]/);
     assert.match(bank.markdown, /gaussboard:\/\/open\?board=b_ee_202&obj=cov_1/);
     assert.match(bank.markdown, /<!--pe-meta: id=gb_cov_1 .* ankiId=1700000001/);
+
+    let syncedSubfolder = null;
+    const prevWindow = global.window;
+    global.window = {
+      board: {
+        async syncToObsidian(payload) {
+          syncedSubfolder = payload.subfolder;
+          return { ok: true, mode: 'obsidian-agent-manager', vaultRel: `${payload.subfolder}/${payload.filename}` };
+        }
+      }
+    };
+    try {
+      const bankRes = await exportBoardToPracticeBank(app, { syncToObsidian: true });
+      assert.equal(bankRes.ok, true);
+      assert.equal(syncedSubfolder, 'Practice/Banks');
+    } finally {
+      global.window = prevWindow;
+    }
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
@@ -488,6 +510,8 @@ test('Phase 2 M12-02: headless CLI inspects ZIP/JSON boards and exports Markdown
       name: 'Signals & Systems',
       pages: [{ id: 'p1' }, { id: 'p2' }],
       tags: ['ee301'],
+      cluster_slug: 'ee-signals-fourier',
+      notebooklm_media_refs: ['E:\\Books\\_notebooklm\\ee-signals-fourier\\slides.pdf', 'javascript:alert(1)'],
       audioTracks: [{ id: 'aud_1', name: 'Lecture 1', durationMs: 45000 }],
       objects: {
         n1: { id: 'n1', type: 'note', text: 'Fourier Transform #laplace', x: 10, y: 20, w: 220, h: 120 },
@@ -522,6 +546,8 @@ test('Phase 2 M12-02: headless CLI inspects ZIP/JSON boards and exports Markdown
     assert.equal(inspJson.data.objectCount, 2);
     assert.equal(inspJson.data.studyCardCount, 1);
     assert.equal(inspJson.data.audioTrackCount, 1);
+    assert.equal(inspJson.data.cluster_slug, 'ee-signals-fourier');
+    assert.deepEqual(inspJson.data.notebooklm_media_refs, ['E:\\Books\\_notebooklm\\ee-signals-fourier\\slides.pdf']);
     assert.deepEqual(inspJson.data.assets, ['img_1.png']);
 
     const mdOut = path.join(tmp, 'signals.md');
@@ -610,14 +636,27 @@ test('Phase 3 M13-01 & M14-02: spice-bridge resolves SharedLibraries ngspice-was
   const prevTina = process.env.TINA_TI_EXE;
   const prevNgspice = process.env.GAUSSBOARD_NGSPICE_WASM;
 
-  const liveServer = http.createServer((_req, res) => {
+  const healthPaths = [];
+  const liveServer = http.createServer((req, res) => {
+    healthPaths.push(`${req.method} ${req.url}`);
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
+  });
+  const badStatusServer = http.createServer((req, res) => {
+    if (req.url === '/health') {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Not Found' }));
+      return;
+    }
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Unauthorized' }));
   });
 
   try {
     await new Promise((resolve) => liveServer.listen(0, '127.0.0.1', resolve));
+    await new Promise((resolve) => badStatusServer.listen(0, '127.0.0.1', resolve));
     const liveUrl = `http://127.0.0.1:${liveServer.address().port}`;
+    const badUrl = `http://127.0.0.1:${badStatusServer.address().port}`;
 
     const ngDir = path.join(tmp, 'ngspice-wasm');
     fs.mkdirSync(ngDir, { recursive: true });
@@ -648,17 +687,33 @@ test('Phase 3 M13-01 & M14-02: spice-bridge resolves SharedLibraries ngspice-was
         ragManager: { url: liveUrl },
         obsidianAgentManager: { url: 'http://127.0.0.1:1' },
         ankiConnect: { url: liveUrl },
-        deepTutor: { url: 'http://127.0.0.1:1' }
+        deepTutor: { url: liveUrl }
       }
     });
     assert.equal(health.services.ragManager.online, true);
     assert.equal(health.services.ankiConnect.online, true);
     assert.equal(health.services.obsidianAgentManager.online, false);
-    assert.equal(health.services.deepTutor.online, false);
+    assert.equal(health.services.deepTutor.online, true);
+    assert.equal(healthPaths.includes('GET /health/live'), true, 'DeepTutor health probe must hit /health/live');
     assert.equal(health.services.ngspiceWasm.online, true);
     assert.equal(health.services.tinaTi.online, true);
+
+    const strictHealth = await triarchyBridge.checkEcosystemHealth({
+      servicesOverride: {
+        ragManager: { url: badUrl },
+        obsidianAgentManager: { url: badUrl },
+        ankiConnect: { url: 'http://127.0.0.1:1' },
+        deepTutor: { url: badUrl, healthUrl: `${badUrl}/unauth` }
+      }
+    });
+    assert.equal(strictHealth.services.deepTutor.online, false, '401 must not be treated as online');
+    assert.equal(strictHealth.services.deepTutor.authRequired, true);
+    assert.equal(strictHealth.services.obsidianAgentManager.online, false, '401 must not be treated as online');
+    assert.equal(strictHealth.services.obsidianAgentManager.authRequired, true);
+    assert.equal(strictHealth.services.ragManager.online, false, '404 must not be treated as online');
   } finally {
     await new Promise((resolve) => liveServer.close(resolve));
+    await new Promise((resolve) => badStatusServer.close(resolve));
     if (prevLibs === undefined) delete process.env.LOCAL_COMMON_LIBRARIES;
     else process.env.LOCAL_COMMON_LIBRARIES = prevLibs;
     if (prevReg === undefined) delete process.env.LOCAL_ECOSYSTEM_REGISTRY;
@@ -676,6 +731,8 @@ test('Phase 4 M13-02 & M14-01: canonical xref_id sidecar, RAG/DeepTutor loopback
     id: 'b_pentagram_4',
     name: 'Electromagnetics IV',
     tags: ['emag'],
+    cluster_slug: 'ee-maxwell',
+    notebooklm_media_refs: ['E:\\Books\\_notebooklm\\ee-maxwell\\slides.pdf'],
     audioTracks: [{ id: 'aud_9', name: 'Maxwell Curl', transcript: 'Curl of E equals minus dB/dt' }],
     objects: {
       n1: { id: 'n1', type: 'note', text: 'Faraday Law #induction', diagramPath: 'Attachments/Diagrams/em.mmd', x: 10, y: 10, w: 200, h: 100 },
@@ -688,8 +745,12 @@ test('Phase 4 M13-02 & M14-01: canonical xref_id sidecar, RAG/DeepTutor loopback
   assert.match(md, /xref_id: "xref_gb_b_pentagram_4"/);
   assert.match(md, /updated_at: \d{4}-\d{2}-\d{2}T/);
   assert.match(md, /source_uri: "gaussboard:\/\/open\?board=b_pentagram_4"/);
+  assert.match(md, /cluster_slug: "ee-maxwell"/);
+  assert.match(md, /notebooklm_media_refs: \["E:\\\\Books\\\\_notebooklm\\\\ee-maxwell\\\\slides\.pdf"\]/);
   assert.match(md, /anki_note_ids: \[1732000999\]/);
+  assert.match(md, /diagram_path: "Attachments\/Diagrams\/em\.mmd"/);
   assert.match(md, /diagram_paths: \["Attachments\/Diagrams\/em\.mmd"\]/);
+  assert.match(md, /generator: GaussBoard v6\.13\.0/);
   assert.match(md, /## Audio & Subtitle Transcripts/);
   assert.match(md, /Curl of E equals minus dB\/dt/);
 
@@ -707,6 +768,11 @@ test('Phase 4 M13-02 & M14-01: canonical xref_id sidecar, RAG/DeepTutor loopback
         origin: req.headers.origin,
         body: reqBody
       });
+      if (req.url === '/v1/search' && reqBody?.query === 'force405') {
+        res.writeHead(405, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Method Not Allowed' }));
+        return;
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       if (req.url === '/v1/ingest/event') {
         res.end(JSON.stringify({ ok: true, indexed: true }));
@@ -725,11 +791,15 @@ test('Phase 4 M13-02 & M14-01: canonical xref_id sidecar, RAG/DeepTutor loopback
           }]
         }));
       } else if (req.url === '/v1/transcribe') {
-        res.end(JSON.stringify({ text: 'Ampere-Maxwell law', cues: [{ start: 0, end: 2000, text: 'Ampere-Maxwell law' }], engine: 'groq-whisper-v3' }));
-      } else if (req.url === '/api/v1/context') {
-        res.end(JSON.stringify({ ok: true, session_url: 'http://127.0.0.1:3782/session/s_42' }));
+        res.end(JSON.stringify({
+          ok: true,
+          text: 'Ampere-Maxwell law',
+          segments: [{ start: 0, end: 2000, text: 'Ampere-Maxwell law' }],
+          cue_count: 1
+        }));
       } else {
-        res.end(JSON.stringify({ ok: true }));
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Not Found' }));
       }
     });
   });
@@ -746,7 +816,7 @@ test('Phase 4 M13-02 & M14-01: canonical xref_id sidecar, RAG/DeepTutor loopback
         return ragBridge.postRagIngestEvent(payload, { apiUrl, token: 'rag-secret-1' });
       },
       async sendToDeepTutor(payload) {
-        return ragBridge.sendToDeepTutor({ ...payload, apiUrl, token: 'dt-secret-2' });
+        return ragBridge.sendToDeepTutor({ ...payload, apiUrl, webUrl: 'http://127.0.0.1:3782', token: 'dt-secret-2' });
       }
     };
 
@@ -765,6 +835,7 @@ test('Phase 4 M13-02 & M14-01: canonical xref_id sidecar, RAG/DeepTutor loopback
       query: 'Faraday',
       cluster: 'academic',
       domain: 'Physics',
+      sources: ['obsidian'],
       apiUrl,
       token: 'rag-secret-1'
     });
@@ -774,22 +845,75 @@ test('Phase 4 M13-02 & M14-01: canonical xref_id sidecar, RAG/DeepTutor loopback
     assert.equal(search.results[0].cluster, 'academic');
     assert.equal(search.results[0].domain, 'Physics');
     const searchReq = requests.find((r) => r.url === '/v1/search');
+    assert.equal(searchReq.method, 'POST');
+    assert.equal(searchReq.body.top_k, 12);
+    assert.equal('limit' in searchReq.body, false, 'Must send top_k instead of limit');
+    assert.equal('sources' in searchReq.body, false, 'Must not send unsupported sources field');
     assert.equal(searchReq.body.cluster, 'academic');
     assert.equal(searchReq.body.domain, 'Physics');
 
-    const tr = await ragBridge.requestAudioTranscription({ boardId: 'b_pentagram_4', trackId: 'aud_9', apiUrl, token: 'rag-secret-1' });
+    const before405 = requests.length;
+    const noGetFallback = await ragBridge.searchRagEcosystem({ query: 'force405', apiUrl, token: 'rag-secret-1' });
+    assert.equal(noGetFallback.ok, false);
+    assert.equal(requests.slice(before405).length, 1, 'Must not fall back to GET /v1/search');
+
+    const trMissing = await ragBridge.requestAudioTranscription({ apiUrl, token: 'rag-secret-1' });
+    assert.equal(trMissing.ok, false);
+    assert.match(trMissing.error, /file_path/);
+
+    const tr = await ragBridge.requestAudioTranscription({
+      file_path: 'E:\\Audio\\lecture4.wav',
+      apiUrl,
+      token: 'rag-secret-1'
+    });
     assert.equal(tr.ok, true);
     assert.equal(tr.text, 'Ampere-Maxwell law');
+    assert.equal(tr.segments.length, 1);
+    assert.equal(tr.cues.length, 1);
+    const trReq = requests.find((r) => r.url === '/v1/transcribe');
+    assert.equal(trReq.body.file_path, 'E:\\Audio\\lecture4.wav');
+    assert.equal('audio_path' in trReq.body, false, 'Must send canonical file_path instead of audio_path');
 
+    const trLegacy = await ragBridge.requestAudioTranscription({
+      audio_path: 'E:\\Audio\\legacy.wav',
+      apiUrl,
+      token: 'rag-secret-1'
+    });
+    assert.equal(trLegacy.ok, true);
+    assert.equal(requests.filter((r) => r.url === '/v1/transcribe')[1].body.file_path, 'E:\\Audio\\legacy.wav');
+
+    const beforeDt = requests.length;
     const dt = await sendBoardContextToDeepTutor(mockApp, { boardApi: mockBoardApi, mode: 'quiz' });
     assert.equal(dt.ok, true);
-    assert.equal(dt.sessionUrl, 'http://127.0.0.1:3782/session/s_42');
+    assert.equal(dt.mode, 'web-deeplink');
+    assert.equal(requests.length, beforeDt, 'Must not fire guaranteed-404 POST /api/v1/context');
+    assert.match(dt.sessionUrl, /^http:\/\/127\.0\.0\.1:3782\/\?/);
+    assert.match(dt.sessionUrl, /source=gaussboard/);
+    assert.match(dt.sessionUrl, /mode=quiz/);
+    assert.match(dt.sessionUrl, /board=b_pentagram_4/);
+    assert.match(dt.sessionUrl, /xref=xref_gb_b_pentagram_4/);
 
     assert.equal(requests.every((r) => r.origin === undefined), true, 'Must never send Origin header to loopback servers');
     assert.equal(requests[0].auth, 'Bearer rag-secret-1');
+    assert.equal(requests[0].body.file_path, 'Whiteboards/Electromagnetics_IV.md');
+    assert.equal(requests[0].body.event_type, 'updated');
+    assert.equal('event' in requests[0].body, false, 'Must normalize legacy event to event_type');
+    assert.equal(requests[0].body.cluster_slug, 'ee-maxwell');
+    assert.deepEqual(requests[0].body.notebooklm_media_refs, ['E:\\Books\\_notebooklm\\ee-maxwell\\slides.pdf']);
     assert.equal(requests[0].body.xref_id, 'xref_gb_b_pentagram_4');
+    assert.equal(requests[0].body.diagram_path, 'Attachments/Diagrams/em.mmd');
     assert.deepEqual(requests[0].body.anki_note_ids, [1732000999]);
     assert.equal(requests[0].body.page_pngs.length, 1);
+
+    const legacyEvt = await ragBridge.postRagIngestEvent(
+      { event: 'board.synced', obsidian_paths: { markdown: 'Whiteboards/Legacy.md' } },
+      { apiUrl, token: 'rag-secret-1' }
+    );
+    assert.equal(legacyEvt.ok, true);
+    const legacyReq = requests[requests.length - 1];
+    assert.equal(legacyReq.body.file_path, 'Whiteboards/Legacy.md');
+    assert.equal(legacyReq.body.event_type, 'updated');
+    assert.equal('event' in legacyReq.body, false);
 
     const offlineSearch = await ragBridge.searchRagEcosystem({ query: 'Faraday', apiUrl: 'http://127.0.0.1:1', token: 'x' });
     assert.equal(offlineSearch.ok, false);
@@ -799,6 +923,42 @@ test('Phase 4 M13-02 & M14-01: canonical xref_id sidecar, RAG/DeepTutor loopback
     assert.ok(sw.includes('./js/core/pentagram-sync.js'), 'src/sw.js must precache ./js/core/pentagram-sync.js');
   } finally {
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Library manager precedence: newer bundled libraries.json beats stale SharedLibraries metadata while preserving extra entries', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gb-lib-merge-'));
+  const prevLibs = process.env.LOCAL_COMMON_LIBRARIES;
+  try {
+    const staleSharedKatex = path.join(tmp, 'katex', 'katex.min.js');
+    fs.mkdirSync(path.dirname(staleSharedKatex), { recursive: true });
+    fs.writeFileSync(staleSharedKatex, '/* katex */');
+    fs.writeFileSync(path.join(tmp, 'libraries.json'), JSON.stringify({
+      manifestVersion: '1.1.0',
+      libraries: [
+        { id: 'katex', name: 'KaTeX', version: '0.16.21', sharedPath: staleSharedKatex, status: 'ready' },
+        { id: 'mammoth', name: 'Mammoth', version: '1.8.0', status: 'ready' },
+        { id: 'custom-user-lib', name: 'Custom User Lib', version: '2.0.0', status: 'ready' }
+      ]
+    }), 'utf8');
+
+    process.env.LOCAL_COMMON_LIBRARIES = tmp;
+    const merged = libraryManager.loadMergedManifest(path.join(ROOT, 'src'));
+    assert.equal(merged.manifestVersion, '1.3.0');
+    const katex = merged.libraries.find((l) => l.id === 'katex');
+    const mammoth = merged.libraries.find((l) => l.id === 'mammoth');
+    const ngspice = merged.libraries.find((l) => l.id === 'ngspice-wasm');
+    const custom = merged.libraries.find((l) => l.id === 'custom-user-lib');
+    assert.equal(katex.version, '0.16.47');
+    assert.equal(katex.sharedPath, staleSharedKatex);
+    assert.equal(mammoth.version, '1.13.1');
+    assert.equal(ngspice.version, '1.7.0');
+    assert.equal(ngspice.downloadUrl, 'https://cdn.jsdelivr.net/npm/eecircuit-engine@1.7.0/dist/eecircuit-engine.mjs');
+    assert.ok(custom, 'Extra user-installed SharedLibraries entries must be preserved');
+  } finally {
+    if (prevLibs === undefined) delete process.env.LOCAL_COMMON_LIBRARIES;
+    else process.env.LOCAL_COMMON_LIBRARIES = prevLibs;
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
 

@@ -5,7 +5,7 @@
 - **Health & Diagnostics:** `.\doctor.bat` (or `.\doctor.bat --json`, `.\doctor.bat --smoke`)
 - **Full Runbook & CLI Guide:** `docs/RUNBOOK.md`
 - **Active feature smoke:** `npm run smoke:new` (24/24 capabilities)
-- **I18n parity check:** `node scripts/i18n-check.js` (7 locales, 2,480 keys)
+- **I18n parity check:** `node scripts/i18n-check.js` (7 locales, 2,568+ keys; live count enforced by script)
 - **Unit & security tests:** `node --test test/*.test.mjs test/path-security.test.cjs test/storage-location.test.js test/android-*.test.js`
 - **Structure & Doc Parity:** `python scripts/validate-repo.py`.
 - **Doc Impact Check:** `python "%USERPROFILE%\.agent-framework\skills\repo-sync\scripts\doc_graph.py" impact --git-diff .`
@@ -13,7 +13,7 @@
 ## 2. Repository Identity & Stack
 - **Project Name:** GaussBoard
 - **Verification Mode:** `GitHub-First (Remote Configured)`
-- **Runtime / Stack:** Node.js v20+ (CI pins Node 22), vanilla ES6 modules, Electron ^43.4.1, HTML5 Canvas 2D with zero frontend frameworks (`window.board` contract across Electron + PWA).
+- **Runtime / Stack:** Node.js v20+ (CI pins Node 22), vanilla ES6 modules, Electron ^43.8.1 (`43.8.3` in lockfile), HTML5 Canvas 2D with zero frontend frameworks (`window.board` contract across Electron + PWA).
 - **Target OS / Output:** Windows x64 portable `.exe` + NSIS installer (`dist/`), macOS dmg/zip, Linux AppImage/deb, Android APK (`android/`).
 - **Shared Libraries & Local Ports:** Optional heavy engines resolve from `%LOCALAPPDATA%\SharedLibraries` via `src/vendor/libraries.json`; ecosystem peers from `%USERPROFILE%\.local\share\ecosystem-registry.json` (`Obsidian Agent Manager :27125`, `RAG Manager :27130`, `DeepTutor :8001`, `AnkiConnect :8765`); LAN handoff uses UDP `53319` discovery & TCP `53318` transfer.
 - **Integrates With:** `RAG Manager` (`:27130`), `Obsidian Agent Manager` (`:27125`), `Mermaid Manager`, `DeepTutor` (`:8001`), `AnkiConnect` (`:8765`), `Anki Pentagram Bridge` (`:8766`), `@contract :: pentagram-interop` (`@pc-manager/contracts/pentagram-interop.md`, `@pc-manager/initiatives/pentagram-rag-completion.md`)

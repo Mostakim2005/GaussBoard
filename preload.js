@@ -235,7 +235,20 @@ contextBridge.exposeInMainWorld('board', {
     last: () => ipcRenderer.invoke('boards:last'),
     setLast: (id) => ipcRenderer.invoke('boards:setLast', id),
     resume: (opts) => ipcRenderer.invoke('boards:resume', opts && typeof opts === 'object' ? { asText: !!opts.asText } : undefined),
-    migrate: () => ipcRenderer.invoke('boards:migrate')
+    migrate: () => ipcRenderer.invoke('boards:migrate'),
+    check: (id) => ipcRenderer.invoke('boards:check', id),
+    loadSafety: (id) => ipcRenderer.invoke('boards:loadSafety', id)
+  },
+
+  safety: {
+    get: () => ipcRenderer.invoke('safety:get'),
+    choose: () => ipcRenderer.invoke('safety:choose'),
+    apply: (dir) => ipcRenderer.invoke('safety:apply', dir),
+    reset: () => ipcRenderer.invoke('safety:reset'),
+    open: () => ipcRenderer.invoke('safety:open'),
+    setOff: (off) => ipcRenderer.invoke('safety:setOff', off),
+    backfill: () => ipcRenderer.invoke('safety:backfill'),
+    busy: () => ipcRenderer.invoke('safety:busy')
   },
 
   // Pictures and imported pages: stored once, by content, outside the board file.

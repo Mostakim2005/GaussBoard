@@ -1,12 +1,28 @@
 /**
- * Markdown Sidecar & Vault Summary Exporter for GazBoard.
+ * Markdown Sidecar & Vault Summary Exporter for GaussBoard.
  * Generates clean Obsidian Markdown with YAML frontmatter, KaTeX math blocks,
  * diagram code blocks, and video timestamp bookmarks.
  */
 
 /**
- * Collect canonical ECOSYSTEM_INTEGRATION_CONTRACT v2.0.0 metadata from a GazBoard doc.
+ * Collect canonical ECOSYSTEM_INTEGRATION_CONTRACT v2.0.0 metadata from a GaussBoard doc.
  */
+function normalizeMediaRefs(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || /[\r\n\0]/.test(trimmed) || /^(?:javascript|data):/i.test(trimmed)) continue;
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed);
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
+
 export function collectBoardSidecarMetadata(doc, boardName = 'Board', options = {}) {
   const rawObjects = doc?.objects || {};
   const entries = Array.isArray(rawObjects)
@@ -63,10 +79,19 @@ export function collectBoardSidecarMetadata(doc, boardName = 'Board', options = 
   const xrefId = options.xrefId || doc?.xrefId || `xref_gb_${safeSlug}`;
   const updatedAt = options.updatedAt || new Date().toISOString();
   const sourceUri = boardId ? `gaussboard://open?board=${encodeURIComponent(boardId)}` : null;
+  const rawClusterSlug = options.clusterSlug ?? options.cluster_slug ?? doc?.cluster_slug ?? doc?.clusterSlug;
+  const clusterSlug = typeof rawClusterSlug === 'string' && rawClusterSlug.trim() ? rawClusterSlug.trim() : null;
+  const notebooklmMediaRefs = normalizeMediaRefs(
+    options.notebooklmMediaRefs ?? options.notebooklm_media_refs ?? doc?.notebooklm_media_refs ?? doc?.notebooklmMediaRefs
+  );
+  const boardPath = typeof (options.boardPath ?? doc?.filePath) === 'string' && String(options.boardPath ?? doc?.filePath).trim()
+    ? String(options.boardPath ?? doc?.filePath).trim()
+    : null;
 
   return {
     entries,
     boardId,
+    boardPath,
     safeSlug,
     xrefId,
     updatedAt,
@@ -74,6 +99,8 @@ export function collectBoardSidecarMetadata(doc, boardName = 'Board', options = 
     tags,
     ankiNoteIds,
     diagramPaths,
+    clusterSlug,
+    notebooklmMediaRefs,
     transcripts
   };
 }
@@ -112,13 +139,21 @@ export function generateMarkdownSidecar(doc, boardName = 'Board', options = {}) 
     lines.push(`board_id: ${JSON.stringify(meta.boardId)}`);
     lines.push(`deep_link: ${JSON.stringify(meta.sourceUri)}`);
   }
+  if (meta.clusterSlug) {
+    lines.push(`cluster_slug: ${JSON.stringify(meta.clusterSlug)}`);
+  }
+  if (meta.notebooklmMediaRefs.length) {
+    lines.push(`notebooklm_media_refs: [${meta.notebooklmMediaRefs.map((p) => JSON.stringify(p)).join(', ')}]`);
+  }
   if (meta.ankiNoteIds.length) {
     lines.push(`anki_note_ids: [${meta.ankiNoteIds.join(', ')}]`);
   }
   if (meta.diagramPaths.length) {
+    lines.push(`diagram_path: ${JSON.stringify(meta.diagramPaths[0])}`);
     lines.push(`diagram_paths: [${meta.diagramPaths.map((p) => JSON.stringify(p)).join(', ')}]`);
   }
-  lines.push('generator: GazBoard v5.9.0');
+  const appVersion = String(options.appVersion || doc?.generatorVersion || '6.13.0').replace(/^v/i, '');
+  lines.push(`generator: GaussBoard v${appVersion}`);
   lines.push('---');
   lines.push('');
 

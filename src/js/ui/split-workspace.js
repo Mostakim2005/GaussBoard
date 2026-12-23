@@ -929,7 +929,9 @@ export class SplitWorkspace {
 
   async refreshBoardList() {
     try {
-      if (window.board?.boards?.list) {
+      if (typeof this.app?.listBoards === 'function') {
+        this.boardList = await this.app.listBoards() || [];
+      } else if (window.board?.boards?.list) {
         this.boardList = await window.board.boards.list() || [];
       } else if (this.app?.storage?.list) {
         this.boardList = await this.app.storage.list() || [];

@@ -18,10 +18,12 @@ import { uid, debounce, clamp, unionBox } from './core/util.js';
 import { EXCERPT_MIME, excerptImageObject, validateExcerptPayload } from './core/excerpts.js';
 import { pageRects, stripBounds, pageIndexForBox, nearestPageIndex, offsetIntoRect, PAGE_GAP, todayStamp } from './core/pages.js';
 import { isNewer } from './core/version.js';
-import { emojiAspect, forgetEmojiMetrics, setDarkBoard, setPageColor , pruneImageCache } from './core/render.js';
+import { emojiAspect, forgetEmojiMetrics, setDarkBoard, setInvertPdfDark, setPageColor , pruneImageCache } from './core/render.js';
 import { objectRuns, runsToHtml, htmlToRuns, normalizeRuns, AUTO_INK } from './core/richtext.js';
 import { folderOf, folderPath, folderList, createFolder, renameFolder, moveBoard, catalogueOf, mergeCatalogue } from './core/folders.js';
+import * as Bin from './core/bin.js';
 import * as Recent from './core/recent.js';
+import { VoiceNotes, listMicrophones } from './ui/voice.js';
 import { TextEditor } from './ui/textedit.js';
 import { MathEditor } from './ui/mathedit.js';
 import { mathReady, mathsReady, naturalSize, sizeOfBox, onMathArrived } from './core/maths.js';
@@ -323,6 +325,8 @@ class App {
       onPlace: (box) => { this.settings.timerBox = box; this.saveSettings(); }
     });
     this.audioRecorder = new AudioRecorder();
+    this.voice = new VoiceNotes(this);
+    this.listMicrophones = listMicrophones;
     this.replayEngine = new ReplayEngine(this);
     this.audioBar = new AudioBar(this);
     this.splitWorkspace = new SplitWorkspace(this);
@@ -361,6 +365,8 @@ class App {
     // the board on screen is the one GazBoard opened on, not a stand-in about to be replaced.
     this.restoreLastBoard().finally(() => {
       this.startupSettled = true;
+      setTimeout(() => { this.purgeBin?.().catch?.(() => {}); }, 8000);
+      setTimeout(() => { this.offerSafetyCopies?.().catch?.(() => {}); }, 10000);
       // the board is drawn on the next frame; then the window can come up on it. A window not shown yet
       // may get no frames at all (that is what it is waiting for), so a short timer stands in for one.
       const next = (fn) => { let done = false; const go = () => { if (!done) { done = true; fn(); } }; requestAnimationFrame(go); setTimeout(go, 40); };
@@ -433,6 +439,8 @@ class App {
       // one that gets filed into.
       s.folders = Array.isArray(s.folders) ? s.folders.map((f) => ({ ...f })) : [];
       s.boardFolders = s.boardFolders && typeof s.boardFolders === 'object' ? { ...s.boardFolders } : {};
+      s.bin = s.bin && typeof s.bin === 'object' ? { ...s.bin } : {};
+      s.unbinned = s.unbinned && typeof s.unbinned === 'object' ? { ...s.unbinned } : {};
       setDefaultCardStyle(s.defaultCardStyle || 'canvas');
       return s;
     } catch { return { ...DEFAULT_SETTINGS }; }
@@ -492,6 +500,7 @@ class App {
     this.watchSystemTheme();
     // the board is painted on a canvas, which no stylesheet can reach
     setDarkBoard(this.darkMode);
+    setInvertPdfDark(this.settings.darkPdfInvert === true);
     this.surface?.repaintAll?.();
     // the nib is a cursor, not a drawing - it has to be re-tinted by hand
     this.interaction?.refreshInkCursor?.();
@@ -930,7 +939,7 @@ class App {
       const res = await window.board.boards.resume({ asText: true });
       if (res && typeof res.json === 'string' && !res.board) { try { res.board = JSON.parse(res.json); } catch { res.board = null; } delete res.json; }
       if (taken()) return;   // a file arrived, or somebody started writing, while we asked
-      if (res && res.board) {
+      if (res && res.board && !Bin.isBinned(this.settings, res.board.id)) {
         try { window.board.startupStep?.(t('Opening “{name}”…', { name: res.board.name || t('Untitled board') })); } catch { /* no starting-up window */ }
         await this.loadBoard(res.board, { silent: true, startup: true });
         if (res.reason === 'newest') this.toast(t('Reopened your most recent board'));
@@ -940,7 +949,7 @@ class App {
 
     // last resort: the old localStorage hint, then a fresh board
     const id = localStorage.getItem('gazboard.lastBoard') || localStorage.getItem('openboard.lastBoard');
-    if (id) {
+    if (id && !Bin.isBinned(this.settings, id)) {
       const data = await window.board.boards.load(id);
       if (taken()) return;
       if (data) { await this.loadBoard(data, { silent: true, startup: true }); return; }
@@ -1038,6 +1047,7 @@ class App {
    *   that was open before.
    */
   newBoard(silent = false, opts = {}) {
+    this.voice?.closePlayer?.(false);
     this.store.reset();
     this.surface.selection.clear();
     this.applyCanvasDefaults();
@@ -1095,6 +1105,138 @@ class App {
 
   keepRecent() {
     try { localStorage.setItem('gazboard.settings', JSON.stringify(this.settings)); } catch { /* storage refused: the list lives until the app closes */ }
+  }
+
+  async listBoards() {
+    let raw = [];
+    try { raw = (await window.board.boards.list()) || []; } catch { return []; }
+    return Bin.shown(this.settings, raw);
+  }
+
+  keepBin() {
+    try { localStorage.setItem('gazboard.settings', JSON.stringify(this.settings)); } catch {}
+    this.queueCatalogue?.();
+  }
+
+  async binBoard(id, name = '') {
+    if (!id) return false;
+    if (id === this.store.doc.id && !this.store.objects.length && this.unsavedNew) {
+      return this.deleteBoard(id);
+    }
+    const wasOpen = id === this.store.doc.id;
+    const wasIn = folderOf(this.settings, id);
+    const label = name || (wasOpen ? this.store.doc.name : '') || '';
+    if (wasOpen) {
+      clearTimeout(this._saveTimer);
+      this._unsaved = false;
+      try { await this._persistInFlight; } catch {}
+    }
+    Bin.binBoard(this.settings, id, { name: label, folder: wasIn });
+    this.keepBin();
+    this.refreshBoardDirectory();
+    if (wasOpen) {
+      this.voice?.closePlayer?.(false);
+      this.textEditor.cancel();
+      this.newBoard(true, { folder: wasIn });
+    }
+    this.tabBar?.onBoardDeleted(id);
+    this.toast(t('Moved to the Bin'));
+    return wasOpen;
+  }
+
+  async restoreBoard(id, name = '') {
+    if (!id) return false;
+    const entry = Bin.unbin(this.settings, id);
+    if (entry && entry.folder && folderPath(this.settings, entry.folder).length) {
+      moveBoard(this.settings, id, entry.folder);
+    }
+    this.keepBin();
+    this.refreshBoardDirectory();
+    const fid = folderOf(this.settings, id);
+    const where = fid ? (folderPath(this.settings, fid).pop()?.name || t('My boards')) : t('My boards');
+    this.toast(t('Restored “{name}” to {where}', { name: name || entry?.name || t('Untitled board'), where }));
+    return true;
+  }
+
+  async deleteForever(id) {
+    const ok = await this.deleteBoard(id);
+    if (Bin.forget(this.settings, id)) this.keepBin();
+    return ok;
+  }
+
+  async emptyBin() {
+    const entries = Bin.binList(this.settings);
+    let n = 0;
+    for (const entry of entries) {
+      const ok = await this.deleteForever(entry.id);
+      if (ok !== false) n++;
+    }
+    this.toast(n === 1 ? t('1 board deleted for good') : t('{n} boards deleted for good', { n }));
+    return n;
+  }
+
+  async purgeBin() {
+    const ids = Bin.expired(this.settings);
+    if (!ids.length) return 0;
+    let n = 0;
+    for (const id of ids) {
+      await this.deleteForever(id);
+      n++;
+    }
+    return n;
+  }
+
+  async boardWontOpen(id, name = '') {
+    const label = name || t('Untitled board');
+    let check = null;
+    try { check = await window.board.boards.check?.(id); } catch { check = null; }
+    if (check && check.safety) {
+      const date = new Date(check.safety).toLocaleString();
+      const why = check.state === 'unreadable'
+        ? t('Its file could not be read. If it is in a Google Drive or OneDrive folder, it may still be downloading.')
+        : t('Its file is damaged or incomplete.');
+      const ok = await this.confirm(
+        t('“{name}” could not be opened', { name: label }),
+        why + ' ' + t('A safety copy from {date} is kept on this computer. Open it? Anything added after that time is not in it.', { date }),
+        t('Open the safety copy')
+      );
+      if (ok) {
+        try {
+          const data = await window.board.boards.loadSafety?.(id);
+          if (data) {
+            await this.loadBoard(data);
+            this.toast(t('Opened the safety copy of “{name}”', { name: label }));
+            return true;
+          }
+        } catch {}
+      }
+      return false;
+    }
+    const detail = check?.state === 'unreadable'
+      ? t('Its file could not be read. If it is in a Google Drive or OneDrive folder, it may still be downloading.')
+      : t('Its file is damaged or incomplete.') + ' ' + t('Google Drive and OneDrive keep older versions of a file: right-click it there and look for Manage versions.');
+    await this.confirm(t('“{name}” could not be opened.', { name: label }), detail, t('OK'));
+    return false;
+  }
+
+  async offerSafetyCopies() {
+    if (!window.board?.safety?.get || this.settings.safetyOffered) return;
+    if (document.documentElement?.dataset.platform === 'android') return;
+    let info = null;
+    try { info = await window.board.safety.get(); } catch { return; }
+    if (!info || info.off || info.count > 0 || !info.boards) return;
+    this.settings.safetyOffered = true;
+    this.saveSettings();
+    const size = Math.max(1, Math.round((info.boardsBytes || 0) / (1024 * 1024)));
+    const ok = await this.confirm(
+      t('Keep safety copies of your boards?'),
+      t('GaussBoard can keep a spare copy of every board on this computer, outside your boards folder. If a board is ever damaged - by a cloud drive like Google Drive or OneDrive - you get it back with one click. Your boards need about {size} MB. They would be kept in: {dir}', { size, dir: info.dir }),
+      t('Yes, keep them there')
+    );
+    if (ok) {
+      await window.board.safety.backfill?.();
+      this.toast(t('Safety copies are on. You can change this in Settings → Storage.'));
+    }
   }
 
   async deleteBoard(id) {
@@ -1156,6 +1298,7 @@ class App {
     // disk goes on updating the same board. No question, no second copy.
     const seenBefore = list.find((b) => b.origin && b.origin === data.origin);
     if (seenBefore) {
+      if (Bin.isBinned(this.settings, seenBefore.id)) { Bin.unbin(this.settings, seenBefore.id); this.keepBin(); }
       /*
        * Unless the board here has been worked on since this file was written. The file is never
        * written back, so opening it again would put the old file over that work and the next
@@ -1232,6 +1375,7 @@ class App {
     // arriving from another computer asks ONE question rather than two.
     if (!opts.startup && !opts.claimed && data && data.origin) data = await this.claimLocalBoard(data);
     if (loadGen !== this._loadGen) return;
+    this.voice?.closePlayer?.(false);
     this.textEditor.cancel();
     this.mathEditor?.close();
     // A board asked for by name is what the person wants to see: the My boards
@@ -1915,7 +2059,7 @@ class App {
   /** Read the board list again, so links show today's names and pictures. */
   async refreshBoardDirectory() {
     let list;
-    try { list = (await window.board.boards.list()) || []; } catch { return; }
+    try { list = await this.listBoards(); } catch { return; }
     setBoardDirectory(list);
   }
 
@@ -2130,7 +2274,7 @@ class App {
    */
   async linkIndex() {
     let list = [];
-    try { list = (await window.board.boards.list()) || []; } catch { return new Map(); }
+    try { list = await this.listBoards(); } catch { return new Map(); }
     setBoardDirectory(list);
     const index = this._linkIndex || (this._linkIndex = new Map());
     const here = new Set(list.map((b) => b.id));

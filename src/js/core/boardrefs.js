@@ -501,3 +501,103 @@ export function openLinkEditorPopover(app, ref, anchorPoint = null, ownerObj = n
   document.body.appendChild(pop);
   setTimeout(() => titleInput.focus(), 0);
 }
+
+/* ------------------------------------------------------------------ *
+ *  External / Non-HTTP URI Classification & Confirmation Gate
+ * ------------------------------------------------------------------ */
+
+const BLOCKED_EXTERNAL_SCHEMES = new Set([
+  'javascript:',
+  'vbscript:',
+  'data:',
+  'blob:',
+  'file:',
+  'cmd:',
+  'powershell:',
+  'ms-cmd:',
+  'shell:',
+  'about:'
+]);
+
+/**
+ * Classify a link URI before following it from a board.
+ * Mirrors `safeExternalUrl` rules for HTTP(S), keeps internal `gaussboard://`
+ * and native `b:` / `#` links smooth, hard-blocks executable/local schemes,
+ * and flags other custom protocols for explicit user confirmation.
+ */
+export function classifyExternalUri(rawUrl) {
+  if (typeof rawUrl !== 'string') return { kind: 'blocked', scheme: '', href: null, reason: 'invalid-url' };
+  const s = rawUrl.trim();
+  if (!s || s.length > 8192 || /[\u0000-\u0020\u007f]/.test(s)) {
+    return { kind: 'blocked', scheme: '', href: null, reason: 'invalid-url' };
+  }
+  if (s.startsWith('#')) return { kind: 'internal', scheme: 'hash', href: s };
+  if (/^b:[A-Za-z0-9_-]{1,128}(?:#[^\s]{1,200})?$/.test(s)) {
+    return { kind: 'internal', scheme: 'b:', href: s };
+  }
+  let url;
+  try {
+    url = new URL(s);
+  } catch {
+    return { kind: 'blocked', scheme: '', href: null, reason: 'invalid-url' };
+  }
+  const scheme = String(url.protocol || '').toLowerCase();
+  if (scheme === 'gaussboard:') return { kind: 'internal', scheme, href: url.href };
+  if (BLOCKED_EXTERNAL_SCHEMES.has(scheme)) {
+    return { kind: 'blocked', scheme, href: null, reason: 'blocked-scheme' };
+  }
+  if (scheme === 'http:' || scheme === 'https:') {
+    if (!url.hostname || url.username || url.password) {
+      return { kind: 'blocked', scheme, href: null, reason: 'invalid-http-url' };
+    }
+    return { kind: 'http', scheme, href: url.href };
+  }
+  return { kind: 'custom-protocol', scheme, href: url.href };
+}
+
+/**
+ * Explicit opt-in confirmation gate for external/non-http/protocol URIs from
+ * imported or shared boards. Hard-blocked schemes (`javascript:`, `file:`,
+ * `cmd:`, etc.) are always refused without prompting. Headless/default mode
+ * fails closed unless the user explicitly confirms.
+ */
+export async function confirmAndOpenExternalUri(rawUrl, options = {}) {
+  const info = classifyExternalUri(rawUrl);
+  if (info.kind === 'blocked') {
+    return { allowed: false, opened: false, kind: 'blocked', scheme: info.scheme, reason: info.reason };
+  }
+  if (info.kind === 'internal') {
+    return { allowed: true, opened: false, kind: 'internal', scheme: info.scheme, href: info.href };
+  }
+
+  const fromSharedBoard = options.fromSharedBoard !== false;
+  const needsConfirm = info.kind === 'custom-protocol' || fromSharedBoard || options.requireConfirmForHttp === true;
+  if (needsConfirm) {
+    let ok = false;
+    if (typeof options.confirmExternal === 'function') {
+      ok = Boolean(await options.confirmExternal(info));
+    } else if (info.kind === 'http' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      ok = Boolean(window.confirm(t('Open external link? {url}', { url: info.href })));
+    } else if (info.kind === 'custom-protocol' && options.allowCustomProtocolPrompt === true && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      ok = Boolean(window.confirm(t('Open external app link ({scheme})? {url}', { scheme: info.scheme, url: info.href })));
+    }
+    if (!ok) {
+      return { allowed: false, opened: false, kind: info.kind, scheme: info.scheme, href: info.href, reason: 'confirmation-required' };
+    }
+  }
+
+  let opened = false;
+  if (typeof options.openExternal === 'function') {
+    await options.openExternal(info.href);
+    opened = true;
+  } else if (options.autoOpen === true && typeof window !== 'undefined') {
+    if (typeof window.board?.openExternal === 'function') {
+      await window.board.openExternal(info.href);
+      opened = true;
+    } else if (typeof window.open === 'function') {
+      window.open(info.href, '_blank', 'noopener,noreferrer');
+      opened = true;
+    }
+  }
+  return { allowed: true, opened, kind: info.kind, scheme: info.scheme, href: info.href };
+}

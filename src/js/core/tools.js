@@ -3,7 +3,7 @@
 import { uid, bboxOfPoints, clamp, dist, simplify, unionBox, rotatePoint } from './util.js';
 import { isScratchGesture } from './scratch.js';
 import { boundsOf, worldBounds, withAttached, withGroups} from './store.js';
-import { pick, pickAll, inBox, inLasso, strokesAlong, normalizeBox, curtainAt, toLocal, outlineAlong, taskCheckboxAt, toggleTaskAtPoint, toggleCardCollapseAtPoint } from './hit.js';
+import { pick, pickAll, inBox, inLasso, strokesAlong, normalizeBox, curtainAt, voiceAt, toLocal, outlineAlong, taskCheckboxAt, toggleTaskAtPoint, toggleCardCollapseAtPoint } from './hit.js';
 import { handlePositions, HANDLE, HANDLES, drawShape, inkPaint, linkRectsOf, inQuad } from './render.js';
 import { translateObject, scaleObject, rotateObjectAround, normalizeRect, anchorFor, CURSORS } from './transform.js';
 import { recognize, fitError, MAX_FIT_ERROR } from './recognize.js';
@@ -526,6 +526,12 @@ export class Interaction {
         this.app.openBoardRef(link.ref);
         return;
       }
+      const voice = voiceAt(this.store, wp, 8 / this.surface.cam.z);
+      if (voice && this.app.voice) {
+        this.action = null; this.actionId = null; this.cancelHold();
+        this.app.voice.play(voice.id, wp);
+        return;
+      }
       const target = pick(this.store, wp, 8 / this.surface.cam.z);
       if (target) {
         this.app.chooseObject(target.id, true);
@@ -738,11 +744,16 @@ export class Interaction {
         }
         // a click on a link to another board follows it - unless it turns into a drag
         const link = !this.spaceDown && e.button === 0 ? this.linkAt(wp) : null;
+        const voice = !this.spaceDown && e.button === 0 && !link ? voiceAt(this.store, wp, 8 / this.surface.cam.z) : null;
         this.startSelect(e, sp, wp);
         if (link && (!this.action || this.action.type === 'move')) {
           if (!this.action) this.action = { type: 'tapped' };
           this.action.link = link;
           this.action.linkSp = sp;
+        } else if (voice && (!this.action || this.action.type === 'move')) {
+          if (!this.action) this.action = { type: 'tapped' };
+          this.action.voice = voice;
+          this.action.downSp = sp;
         }
         break;
       }
@@ -762,6 +773,10 @@ export class Interaction {
       if (tool === 'laser' || tool === 'mousePointer' || (hitCurtain && tool === 'select')) {
         this.action.cover = hitCurtain;
         this.action.downSp = sp;
+      }
+      if (!this.action.cover && (tool === 'laser' || tool === 'mousePointer' || this.app.viewMode || this.app.presenting)) {
+        const voice = voiceAt(this.store, wp, 8 / this.surface.cam.z);
+        if (voice) { this.action.voice = voice; this.action.downSp = sp; }
       }
       // while presenting, a tap on a link to another board follows it
       if (!this.action.cover && this.app.presenting) {
@@ -1300,6 +1315,14 @@ export class Interaction {
       this.surface.invalidate();
       return;
     }
+    if (a.voice && a.downSp && Math.hypot(sp.x - a.downSp.x, sp.y - a.downSp.y) < TAP_SLOP && this.app.voice) {
+      if (a.type === 'move') this.store.restoreSnapshot(a.snap);
+      this.action = null;
+      this.actionId = null;
+      this.app.voice.play(a.voice.id, wp);
+      this.surface.invalidate();
+      return;
+    }
     if (a.cover && a.downSp && Math.hypot(sp.x - a.downSp.x, sp.y - a.downSp.y) < TAP_SLOP) {
       // A tap, not a drag: whatever the pointer nudged on its way down goes
       // back where it was, and the only change is the cover coming off.
@@ -1424,6 +1447,7 @@ export class Interaction {
   handleAt(sp) {
     const sel = this.surface.selection;
     if (!sel.size || this.surface.selectionIsLocked()) return null;
+    if (sel.size === 1 && this.surface.selectionBoxFor?.([...sel][0])) return null;
     const arrow = this.selectedArrow();
     if (arrow) {
       // an arrow has its two ends and (unless it is elbowed) its middle, not a box
@@ -2325,6 +2349,13 @@ export class Interaction {
     if (cover) {
       this.discardTapMark();
       this.app.toggleCurtain(cover.id);
+      this.surface.invalidate();
+      return true;
+    }
+    const voice = voiceAt(this.store, p0, 8 / z);
+    if (voice && this.app.voice) {
+      this.discardTapMark();
+      this.app.voice.play(voice.id, p0);
       this.surface.invalidate();
       return true;
     }

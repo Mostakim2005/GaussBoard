@@ -4,6 +4,36 @@
 import { h } from './popover.js';
 import { icon } from './icons.js';
 import { t } from '../i18n.js';
+import { scoreBoard } from './boardpicker.js';
+
+/** Relevance score for matching a board record against a search query (0 = no match). */
+export function scoreSearchBoard(board, query) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return 1;
+  const title = board?.name || board?.title || '';
+  let best = scoreBoard(title, q);
+  if (Array.isArray(board?.aliases)) {
+    for (const al of board.aliases) {
+      const s = scoreBoard(al, q) * 0.4;
+      if (s > best) best = s;
+    }
+  }
+  if (Array.isArray(board?.tags)) {
+    for (const tg of board.tags) {
+      const s = scoreBoard(tg, q) * 0.25;
+      if (s > best) best = s;
+    }
+  }
+  if (best > 0) return best;
+  const tokens = q.split(/\s+/).filter(Boolean);
+  if (tokens.length > 1) {
+    const aliasStr = Array.isArray(board?.aliases) ? board.aliases.join(' ').toLowerCase() : '';
+    const tagStr = Array.isArray(board?.tags) ? board.tags.join(' ').toLowerCase() : '';
+    const haystack = `${title.toLowerCase()} ${aliasStr} ${tagStr}`;
+    if (tokens.every((tok) => haystack.includes(tok))) return 5 * tokens.length;
+  }
+  return 0;
+}
 
 export class SearchDialog {
   constructor(app) {
@@ -21,12 +51,19 @@ export class SearchDialog {
     this.emptyNotice = null;
     this.visible = false;
     this.boardsList = [];
+    this.includeBin = false;
+    this._boardItems = [];
+    this._toolItems = [];
+    this._settingItems = [];
+    this.activeIndex = -1;
   }
 
   async loadBoards() {
     try {
-      if (window.board?.boards?.list) {
-        this.boardsList = await window.board.boards.list();
+      if (!this.includeBin && typeof this.app?.listBoards === 'function') {
+        this.boardsList = await this.app.listBoards() || [];
+      } else if (window.board?.boards?.list) {
+        this.boardsList = await window.board.boards.list() || [];
       }
     } catch {
       this.boardsList = [];
@@ -99,6 +136,7 @@ export class SearchDialog {
 
     const scrollArea = h('div', {
       class: 'omni-search-scroll',
+      role: 'listbox',
       style: 'overflow-y:auto;flex:1;padding-right:4px;margin-top:4px;display:flex;flex-direction:column;'
     }, this.secBoards, this.secDivider, this.secTools, this.secToolsDivider, this.secSettings, this.emptyNotice);
 
@@ -119,7 +157,10 @@ export class SearchDialog {
 
     this.input.addEventListener('input', () => this.filter());
     this.input.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') this.close();
+      if (e.key === 'Escape') { this.close(); return; }
+      if (e.key === 'ArrowDown') { e.preventDefault(); this.moveActive(1); return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); this.moveActive(-1); return; }
+      if (e.key === 'Enter') { e.preventDefault(); this.activateCurrent(); }
     });
 
     document.body.appendChild(this.el);
@@ -146,6 +187,50 @@ export class SearchDialog {
     else this.open(initialQuery);
   }
 
+  _allItems() {
+    return [...this._boardItems, ...this._toolItems, ...this._settingItems];
+  }
+
+  moveActive(delta) {
+    const items = this._allItems();
+    if (!items.length) { this.activeIndex = -1; return -1; }
+    const base = this.activeIndex < 0 ? (delta >= 0 ? -1 : 0) : this.activeIndex;
+    this.activeIndex = (base + delta + items.length) % items.length;
+    this.syncActiveHighlight({ scroll: true });
+    return this.activeIndex;
+  }
+
+  activateCurrent() {
+    const items = this._allItems();
+    if (!items.length || this.activeIndex < 0 || this.activeIndex >= items.length) return false;
+    items[this.activeIndex].activate?.();
+    return true;
+  }
+
+  syncActiveHighlight({ scroll = false } = {}) {
+    const items = this._allItems();
+    if (!items.length) { this.activeIndex = -1; return; }
+    if (this.activeIndex >= items.length) this.activeIndex = items.length - 1;
+    items.forEach((item, idx) => {
+      const active = idx === this.activeIndex;
+      if (item.el?.dataset) item.el.dataset.active = active ? 'true' : 'false';
+      item.el?.setAttribute?.('aria-selected', active ? 'true' : 'false');
+      if (item.el?.style) {
+        item.el.style.background = active ? 'var(--accent-soft, rgba(0,120,212,0.14))' : (item.baseBg || 'transparent');
+        item.el.style.outline = active ? '1px solid var(--accent, #0078d4)' : 'none';
+      }
+      if (active && scroll) item.el?.scrollIntoView?.({ block: 'nearest' });
+    });
+  }
+
+  _setActiveByEl(el) {
+    const idx = this._allItems().findIndex((it) => it.el === el);
+    if (idx >= 0) {
+      this.activeIndex = idx;
+      this.syncActiveHighlight({ scroll: false });
+    }
+  }
+
   filter() {
     const q = (this.input.value || '').trim().toLowerCase();
     const boardCount = this.renderBoards(q);
@@ -153,6 +238,7 @@ export class SearchDialog {
     const settingCount = this.renderSettings(q);
 
     const total = boardCount + toolCount + settingCount;
+    this.activeIndex = total > 0 ? 0 : -1;
     if (total === 0) {
       if (this.secBoards) this.secBoards.style.display = 'none';
       if (this.secDivider) this.secDivider.style.display = 'none';
@@ -167,10 +253,12 @@ export class SearchDialog {
       if (this.secTools) this.secTools.style.display = toolCount > 0 ? 'block' : 'none';
       if (this.secToolsDivider) this.secToolsDivider.style.display = (toolCount > 0 && settingCount > 0) ? 'block' : 'none';
       if (this.secSettings) this.secSettings.style.display = settingCount > 0 ? 'block' : 'none';
+      this.syncActiveHighlight({ scroll: false });
     }
   }
 
   renderTools(q) {
+    this._toolItems = [];
     if (!this.toolsContainer) return 0;
     this.toolsContainer.innerHTML = '';
     const app = this.app;
@@ -205,6 +293,7 @@ export class SearchDialog {
     for (const tool of matched) {
       const row = h('div', {
         class: 'search-tool-row',
+        role: 'option',
         style: 'display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-radius:10px;cursor:pointer;margin-bottom:4px;transition:background 0.12s;'
       },
         h('div', { style: 'display:flex;flex-direction:column;gap:2px;' },
@@ -220,33 +309,33 @@ export class SearchDialog {
         }, t('Launch'))
       );
 
-      row.addEventListener('click', () => {
+      const activate = () => {
         this.close();
         tool.action();
-      });
-      row.addEventListener('mouseenter', () => { row.style.background = 'var(--surface-2, rgba(128,128,128,0.15))'; });
-      row.addEventListener('mouseleave', () => { row.style.background = 'transparent'; });
+      };
+      row.addEventListener('click', activate);
+      row.addEventListener('mouseenter', () => this._setActiveByEl(row));
+      this._toolItems.push({ el: row, baseBg: 'transparent', activate });
       this.toolsContainer.appendChild(row);
     }
     return matched.length;
   }
 
   renderBoards(q) {
+    this._boardItems = [];
     if (!this.boardsContainer) return 0;
     this.boardsContainer.innerHTML = '';
 
     const currentDoc = this.app?.store?.doc;
     const currentId = currentDoc?.id;
-    const tokens = q ? q.toLowerCase().split(/\s+/).filter(Boolean) : [];
 
-    const matched = this.boardsList.filter((b) => {
-      if (!tokens.length) return true;
-      const titleStr = (b.name || b.title || '').toLowerCase();
-      const aliasStr = Array.isArray(b.aliases) ? b.aliases.join(' ').toLowerCase() : '';
-      const tagStr = Array.isArray(b.tags) ? b.tags.join(' ').toLowerCase() : '';
-      const haystack = `${titleStr} ${aliasStr} ${tagStr}`;
-      return tokens.every((tok) => haystack.includes(tok));
-    }).slice(0, 10);
+    const matched = (this.boardsList || [])
+      .filter((b) => b && (this.includeBin || (!b.trashed && !b.inBin)))
+      .map((b) => ({ b, s: scoreSearchBoard(b, q) }))
+      .filter((x) => x.s > 0)
+      .sort((a, b) => b.s - a.s || ((b.b.modified || b.b.updated || 0) - (a.b.modified || a.b.updated || 0)))
+      .slice(0, 10)
+      .map((x) => x.b);
 
     if (matched.length === 0) return 0;
 
@@ -272,9 +361,11 @@ export class SearchDialog {
         }
       }
 
+      const baseBg = isCurrent ? 'rgba(0,120,212,0.08)' : 'transparent';
       const row = h('div', {
         class: 'search-board-row',
-        style: `display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-radius:10px;cursor:pointer;margin-bottom:4px;background:${isCurrent ? 'rgba(0,120,212,0.08)' : 'transparent'};transition:background 0.12s;`
+        role: 'option',
+        style: `display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-radius:10px;cursor:pointer;margin-bottom:4px;background:${baseBg};transition:background 0.12s;`
       },
         h('div', { style: 'display:flex;flex-direction:column;gap:2px;' },
           h('div', { style: 'display:flex;align-items:center;gap:6px;' },
@@ -286,9 +377,7 @@ export class SearchDialog {
         h('span', { style: 'font-size:11.5px;color:var(--text-2,rgba(128,128,128,0.8));' }, dateStr)
       );
 
-      row.addEventListener('mouseenter', () => { row.style.background = 'var(--surface-2, rgba(128,128,128,0.15))'; });
-      row.addEventListener('mouseleave', () => { row.style.background = isCurrent ? 'rgba(0,120,212,0.08)' : 'transparent'; });
-      row.addEventListener('click', () => {
+      const activate = () => {
         this.close();
         if (!isCurrent) {
           if (typeof this.app?.openBoardRef === 'function') {
@@ -297,7 +386,10 @@ export class SearchDialog {
             this.app.openBoard(b.id);
           }
         }
-      });
+      };
+      row.addEventListener('mouseenter', () => this._setActiveByEl(row));
+      row.addEventListener('click', activate);
+      this._boardItems.push({ el: row, baseBg, activate });
 
       this.boardsContainer.appendChild(row);
     }
@@ -306,6 +398,7 @@ export class SearchDialog {
   }
 
   renderSettings(q) {
+    this._settingItems = [];
     if (!this.settingsContainer) return 0;
     this.settingsContainer.innerHTML = '';
 
@@ -620,17 +713,23 @@ export class SearchDialog {
 
     for (const item of matched) {
       let control = null;
+      let activate = null;
       if (item.type === 'toggle') {
         const checked = item.get();
         const toggleBtn = h('button', {
           style: `padding:4px 12px;border-radius:14px;border:none;cursor:pointer;font-size:11.5px;font-weight:600;background:${checked ? '#0078d4' : 'rgba(128,128,128,0.2)'};color:${checked ? '#ffffff' : 'inherit'};transition:background 0.15s;`
         }, checked ? t('ON') : t('OFF'));
-        toggleBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
+        const flip = (e) => {
+          e?.stopPropagation?.();
+          const prevIdx = this.activeIndex;
           const next = !item.get();
           item.set(next);
           this.renderSettings(q);
-        });
+          this.activeIndex = prevIdx;
+          this.syncActiveHighlight({ scroll: false });
+        };
+        toggleBtn.addEventListener('click', flip);
+        activate = () => flip();
         control = toggleBtn;
       } else if (item.type === 'choice') {
         const curVal = item.get();
@@ -650,6 +749,7 @@ export class SearchDialog {
           const finalVal = (matched && typeof matched[0] === 'number') ? Number(select.value) : (matched ? matched[0] : select.value);
           item.set(finalVal);
         });
+        activate = () => select.focus?.();
         control = select;
       } else if (item.type === 'action') {
         const actBtn = h('button', {
@@ -659,11 +759,13 @@ export class SearchDialog {
           e.stopPropagation();
           item.run();
         });
+        activate = () => item.run();
         control = actBtn;
       }
 
       const row = h('div', {
         class: 'search-setting-row',
+        role: 'option',
         style: 'display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-radius:10px;margin-bottom:4px;transition:background 0.12s;'
       },
         h('div', { style: 'display:flex;flex-direction:column;gap:2px;' },
@@ -673,8 +775,8 @@ export class SearchDialog {
         control
       );
 
-      row.addEventListener('mouseenter', () => { row.style.background = 'var(--surface-2, rgba(128,128,128,0.15))'; });
-      row.addEventListener('mouseleave', () => { row.style.background = 'transparent'; });
+      row.addEventListener('mouseenter', () => this._setActiveByEl(row));
+      this._settingItems.push({ el: row, baseBg: 'transparent', activate });
 
       this.settingsContainer.appendChild(row);
     }

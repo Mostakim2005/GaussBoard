@@ -25,6 +25,12 @@ async function renderPageTo(page, scale) {
  * opened once and reused - the page picker renders thumbnails and then the
  * chosen pages at full size from this same handle.
  */
+/** Security hardening flags passed to every pdf.js document open. */
+export const PDF_DOCUMENT_SECURITY_OPTS = Object.freeze({
+  enableScripting: false,
+  isEvalSupported: false
+});
+
 export function loadPdfDocument(data) {
   return pdfjsLib.getDocument({
     data,
@@ -32,7 +38,7 @@ export function loadPdfDocument(data) {
     cMapPacked: true,
     standardFontDataUrl: BASE + 'standard_fonts/',
     disableAutoFetch: false,
-    isEvalSupported: false
+    ...PDF_DOCUMENT_SECURITY_OPTS
   }).promise;
 }
 

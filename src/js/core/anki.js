@@ -1,7 +1,7 @@
 /**
- * GazBoard - AnkiConnect Bridge & APKG Flashcard Exporter
+ * GaussBoard - AnkiConnect Bridge & Anki TSV Flashcard Exporter
  * Supports desktop Anki synchronization via AnkiConnect HTTP API (127.0.0.1:8765)
- * and standalone offline .apkg package export via pure JS ZIP packaging.
+ * and standalone Anki-importable UTF-8 TSV (.txt) export via exportBoardToApkg.
  */
 
 import { t } from '../i18n.js';
@@ -87,14 +87,14 @@ export async function invokeAnkiConnect(action, params = {}, url = ANKI_CONNECT_
  */
 export function extractCardContent(app, item) {
   const obj = item.object;
-  const boardName = app.store?.doc?.name || 'GazBoard';
+  const boardName = app.store?.doc?.name || 'GaussBoard';
   const boardId = app.store?.doc?.id || 'board';
   const isTape = item.isTape;
 
   let frontText = isTape
     ? t('Study Tape Occlusion ({board})', { board: boardName })
     : t('Answer Cover Question ({board})', { board: boardName });
-  let backText = t('Revealed content on GazBoard whiteboard.');
+  let backText = t('Revealed content on GazBoard whiteboard.').replace(/GazBoard/g, 'GaussBoard');
 
   // Check if any text/note objects are attached to this cover
   if (Array.isArray(app.store?.objects)) {
@@ -126,7 +126,7 @@ export function extractCardContent(app, item) {
     backlink,
     front: esc(frontText),
     back: esc(backText) + `<br><br><small><a href="${esc(backlink)}">Open in GaussBoard</a></small>`,
-    tags: ['gazboard', isTape ? 'study-tape' : 'answer-cover', safeName(boardName), `xref:${xrefId}`]
+    tags: ['gaussboard', isTape ? 'study-tape' : 'answer-cover', safeName(boardName), `xref:${xrefId}`]
   };
 }
 
@@ -153,7 +153,7 @@ export async function syncBoardToAnki(app, options = {}) {
     };
   }
 
-  const boardName = app.store?.doc?.name || 'GazBoard';
+  const boardName = app.store?.doc?.name || 'GaussBoard';
   const deckName = options.deckName || `GaussBoard::${safeName(boardName)}`;
   const cards = collectStudyCards(app.store);
 
@@ -283,11 +283,12 @@ export async function syncBoardToAnki(app, options = {}) {
 }
 
 /**
- * Standalone .apkg Flashcard Exporter
- * Generates an Anki package containing card data using pure JS ZIP packaging.
+ * Legacy-named Anki flashcard exporter (emits Anki-importable UTF-8 TSV .txt, format: 'anki-tsv').
+ * Anki Desktop/AnkiDroid require SQLite collection.anki2 inside .apkg archives, so this writes
+ * a headered TSV file (#separator:tab, #html:true, #tags column:3) importable via File -> Import.
  */
 export async function exportBoardToApkg(app, options = {}) {
-  const boardName = app.store?.doc?.name || 'GazBoard';
+  const boardName = app.store?.doc?.name || 'GaussBoard';
   const cards = collectStudyCards(app.store);
 
   if (!cards.length) {
@@ -367,7 +368,7 @@ export async function exportBoardToApkg(app, options = {}) {
  */
 export function generatePracticeEngineBank(app, options = {}) {
   const doc = app.store?.doc || {};
-  const boardName = doc.name || 'GazBoard';
+  const boardName = doc.name || 'GaussBoard';
   const boardId = doc.id || 'board';
   const cards = collectStudyCards(app.store);
   const nowIso = new Date().toISOString();
@@ -447,7 +448,7 @@ export async function exportBoardToPracticeBank(app, options = {}) {
     const res = await window.board.syncToObsidian({
       filename: bank.filename,
       content: bank.markdown,
-      subfolder: options.subfolder || 'Practice'
+      subfolder: options.subfolder || 'Practice/Banks'
     });
     if (!res?.ok) return { ok: false, error: res?.error || 'Failed to sync Practice Engine bank' };
     return { ok: true, count: bank.count, filePath: res.vaultRel || bank.filename, format: 'practice-engine-md', mode: res.mode };

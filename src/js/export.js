@@ -5,7 +5,7 @@ import { pageRects } from './core/pages.js';
 import { wrapText, boxesIntersect } from './core/util.js';
 import { objectRuns, layoutRich, effective, needsRich, chipColours, chipPad } from './core/richtext.js';
 import { layoutPages, PAPER } from './ui/pdfdialog.js';
-import { FONT, faceOf, CURTAIN_COLOR, drawBoardLink, linkRectsOf, getImage, clampImageCrop, setDarkBoard, isDarkBoard, pencilDarkness, pencilWidth } from './core/render.js';
+import { FONT, faceOf, CURTAIN_COLOR, drawBoardLink, drawVoice, linkRectsOf, getImage, clampImageCrop, setDarkBoard, isDarkBoard, pencilDarkness, pencilWidth, PATTERN_SPACINGS } from './core/render.js';
 import { refLabel, refMissing, lookupBoard } from './core/boardrefs.js';
 import { Store } from './core/store.js';
 import { useConnectorStore } from './core/connectors.js';
@@ -146,6 +146,53 @@ function stampSvg(box, size = 13) {
  * link becomes clickable: a click shows just the board it names (an SVG
  * <view>), the way a link on the board opens it.
  */
+let patternSeq = 0;
+
+/**
+ * Emit world-aligned SVG `<pattern>` background ruling (grid/lines/columns/dots/graph)
+ * matching Canvas 2D coordinates without viewBox-origin drift or half-pixel offsets.
+ */
+export function svgBackgroundPattern(bg, box, pages = null) {
+  const pattern = bg?.pattern || 'none';
+  if (!['grid', 'lines', 'columns', 'dots', 'graph'].includes(pattern)) return '';
+  const step = PATTERN_SPACINGS.includes(bg.spacing) ? bg.spacing : 40;
+  const color = esc(bg.patternColor || '#c8c6c4');
+  const rects = Array.isArray(pages) && pages.length ? pageRects(pages).filter((r) => boxesIntersect(box, r)) : [];
+  const targets = rects.length ? rects : [{ x: box.x, y: box.y, w: box.w, h: box.h, infinite: true }];
+  const out = [];
+  for (const r of targets) {
+    const id = `gbpat${++patternSeq}`;
+    // Infinite boards anchor at world origin (0,0); paged sheets anchor at sheet top-left.
+    const ax = r.infinite ? 0 : r.x;
+    const ay = r.infinite ? 0 : r.y;
+    let body = '';
+    let opacity = 0.55;
+    if (pattern === 'grid') {
+      body = `<path d="M0 0 H${step} M0 0 V${step}" fill="none" stroke="${color}" stroke-width="1"/>`;
+    } else if (pattern === 'lines') {
+      body = `<line x1="0" y1="0" x2="${step}" y2="0" stroke="${color}" stroke-width="1"/>`;
+    } else if (pattern === 'columns') {
+      body = `<line x1="0" y1="0" x2="0" y2="${step}" stroke="${color}" stroke-width="1"/>`;
+    } else if (pattern === 'dots') {
+      opacity = 0.8;
+      const rad = Math.max(0.8, Math.min(2.4, step / 22));
+      body = `<circle cx="0" cy="0" r="${rad.toFixed(2)}" fill="${color}"/>`;
+    } else if (pattern === 'graph') {
+      opacity = 1;
+      const small = step / 4;
+      let minor = '';
+      for (let i = 1; i < 4; i++) {
+        const off = i * small;
+        minor += `<path d="M${off} 0 V${step} M0 ${off} H${step}" fill="none" stroke="${color}" stroke-width="1" stroke-opacity="0.3"/>`;
+      }
+      body = minor + `<path d="M0 0 H${step} M0 0 V${step}" fill="none" stroke="${color}" stroke-width="1" stroke-opacity="0.7"/>`;
+    }
+    out.push(`<defs><pattern id="${id}" patternUnits="userSpaceOnUse" x="${ax}" y="${ay}" width="${step}" height="${step}">${body}</pattern></defs>`);
+    out.push(`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="url(#${id})"${opacity < 1 ? ` opacity="${opacity}"` : ''}/>`);
+  }
+  return out.join('\n');
+}
+
 export function buildSvg(app, box, others = []) {
   const doc = app.store.doc;
   const meas = document.createElement('canvas').getContext('2d');
@@ -153,6 +200,8 @@ export function buildSvg(app, box, others = []) {
     const parts = [];
     parts.push(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${box.w}" height="${box.h}" viewBox="${box.x} ${box.y} ${box.w} ${box.h}">`);
     parts.push(`<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" fill="${doc.background.color || '#fff'}"/>`);
+    const pat = svgBackgroundPattern(doc.background, box, doc.pages);
+    if (pat) parts.push(pat);
     parts.push(...svgObjects(app.store.objects, meas, doc.background?.color || '#ffffff'));
     parts.push(stampSvg(box));
     parts.push('</svg>');
@@ -203,6 +252,8 @@ export function buildSvg(app, box, others = []) {
   for (const v of views) parts.push(`<view id="gb-${esc(v.id)}" viewBox="${v.box.x} ${v.box.y} ${v.box.w} ${v.box.h}"/>`);
   parts.push(`<g id="board-${esc(doc.id)}">`);
   parts.push(`<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" fill="${doc.background.color || '#fff'}"/>`);
+  const mainPat = svgBackgroundPattern(doc.background, box, doc.pages);
+  if (mainPat) parts.push(mainPat);
   parts.push(...svgObjects(app.store.objects, meas, doc.background?.color || '#ffffff'));
   parts.push(...links(app.store.objects));
   parts.push(stampSvg(box));
@@ -212,6 +263,8 @@ export function buildSvg(app, box, others = []) {
     parts.push(`<a href="#gb-${esc(doc.id)}"><text x="${box.x + bb.w}" y="${top + 46}" text-anchor="end" font-family="${family}" font-size="24" fill="#0f6cbd">↑ ${esc(doc.name || t('Untitled board'))}</text></a>`);
     parts.push(`<g id="board-${esc(src.id)}" transform="translate(${dx} ${dy})">`);
     parts.push(`<rect x="${bb.x}" y="${bb.y}" width="${bb.w}" height="${bb.h}" fill="${src.store.doc.background.color || '#fff'}"/>`);
+    const srcPat = svgBackgroundPattern(src.store.doc.background, bb, src.store.doc.pages);
+    if (srcPat) parts.push(srcPat);
     useConnectorStore(src.store);
     try {
       parts.push(...svgObjects(src.store.objects, meas, src.store.doc.background?.color || '#ffffff'));
@@ -353,6 +406,16 @@ function svgObjects(objects, meas, paperColor = '#ffffff') {
         } else {
           parts.push(`<rect x="${o.x}" y="${o.y}" width="${o.w}" height="${o.h}" rx="${Math.min(14, Math.abs(o.w) / 6, Math.abs(o.h) / 6)}" fill="${esc(o.color || CURTAIN_COLOR)}"${rot}/>`);
         }
+      }
+    } else if (o.type === 'voice' && typeof document !== 'undefined') {
+      const k = 2, vx = Math.min(o.x, o.x + o.w), vy = Math.min(o.y, o.y + o.h), vw = Math.abs(o.w), vh = Math.abs(o.h);
+      if (vw && vh) {
+        const cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(vw * k)); cv.height = Math.max(1, Math.round(vh * k));
+        const cx = cv.getContext('2d');
+        cx.scale(k, k); cx.translate(-vx, -vy);
+        drawVoice(cx, { ...o, _live: null });
+        parts.push(`<image x="${vx}" y="${vy}" width="${vw}" height="${vh}" href="${esc(cv.toDataURL('image/png'))}"${rot}/>`);
       }
     } else if (o.type === 'table') {
       const cols = tableDim(o.cols), rows = tableDim(o.rows), cw = o.w / cols, ch = o.h / rows;

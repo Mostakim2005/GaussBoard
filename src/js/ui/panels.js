@@ -14,7 +14,9 @@ import { setInkEngine } from '../core/ink.js';
 import { PATTERN_SPACINGS, staffLayout } from '../core/render.js';
 import { todayStamp } from '../core/pages.js';
 import * as F from '../core/folders.js';
+import * as Bin from '../core/bin.js';
 import * as Recent from '../core/recent.js';
+import { listMicrophones } from './voice.js';
 import { scoreBoard } from './boardpicker.js';
 import { createLaserDurationSlider } from './toolbar.js';
 
@@ -1581,6 +1583,55 @@ export function createPanels(app) {
         if (settingsWords && reapplySearch) reapplySearch();
       };
       drawStorage().catch(() => {});
+      const safetyBox = window.board?.safety ? h('div', { style: 'margin-top:12px;padding-top:10px;border-top:1px solid var(--stroke)' }) : null;
+      const drawSafety = async () => {
+        if (!safetyBox || !safetyBox.isConnected) return;
+        let sf = null;
+        try { sf = await window.board.safety.get(); } catch { return; }
+        if (!sf) return;
+        const mb = (Math.max(0, sf.bytes || 0) / (1024 * 1024)).toFixed(1);
+        safetyBox.replaceChildren(...[
+          row(t('Keep safety copies'), mkToggle(() => !sf.off, async (v) => {
+            await window.board.safety.setOff(!v);
+            if (v) await window.board.safety.backfill?.();
+            await drawSafety();
+          }), t('One spare copy of each board and of its pictures, PDF pages and voice notes, kept outside the boards folder. A damaged board offers its spare in My boards; a damaged picture is replaced by its spare by itself.')),
+          sf.missing ? h('div', { style: 'font-size:12px;color:var(--danger,#c50f1f);margin:6px 0' }, t('The chosen safety-copies folder is not available, so they are kept in the usual place for now.')) : null,
+          h('div', { style: 'font-size:12px;color:var(--text-2);margin:6px 0' },
+            `${t('{n} boards, {size} MB', { n: sf.count || 0, size: mb })}`),
+          h('div', { style: 'font-size:11px;color:var(--text-2);word-break:break-all;margin-bottom:8px' }, sf.dir || ''),
+          h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
+            h('button', { class: 'btn', onclick: async () => {
+              const r = await window.board.safety.choose();
+              if (r?.ok) app.toast(t('Safety copies moved'));
+              else if (!r?.canceled) app.toast(r?.error || t('Could not move the safety copies'));
+              await drawSafety();
+            } }, t('Change folder…')),
+            sf.custom ? h('button', { class: 'btn', onclick: async () => {
+              const r = await window.board.safety.reset();
+              if (r?.ok) app.toast(t('Safety copies moved back to the usual place'));
+              else app.toast(r?.error || t('Could not move the safety copies'));
+              await drawSafety();
+            } }, t('Reset to default')) : null,
+            h('button', { class: 'btn', onclick: () => window.board.safety.open?.() }, t('Open folder')))
+        ].filter(Boolean));
+        if (settingsWords && reapplySearch) reapplySearch();
+      };
+      if (safetyBox) drawSafety().catch(() => {});
+      const micBox = h('div', {});
+      const drawMicPicker = async () => {
+        if (!micBox.isConnected) return;
+        const devs = await listMicrophones().catch(() => []);
+        const opts = [['', t('Default microphone')]];
+        devs.forEach((d, idx) => opts.push([d.id, d.label || t('Microphone {n}', { n: idx + 1 })]));
+        if (s.micId && !opts.some(([id]) => id === s.micId)) opts.push([s.micId, t('The one chosen before (not connected)')]);
+        micBox.replaceChildren(row(
+          t('Microphone'),
+          mkChoice(opts, () => s.micId || '', (v) => { s.micId = v; app.saveSettings(); }),
+          t('Used for voice notes and for recording a lesson. Default follows whatever this device treats as its microphone. If the names are missing, record once and allow the microphone; they appear after that.')
+        ));
+      };
+      drawMicPicker().catch(() => {});
       // Android: the safe copy of the boards in a folder of the person's own (see safeCopy below)
       const backup = !storage && window.board?.backup ? safeCopy({ full: true }) : null;
       window.board.info().then((i) => {
@@ -1808,10 +1859,13 @@ export function createPanels(app) {
           row(t('Check missing shared libraries on startup'), mkToggle(() => s.suppressLibraryPrompt !== true, (v) => (s.suppressLibraryPrompt = !v)),
             t('Offer one-click downloads when optional offline libraries are missing from SharedLibraries.'))
         ),
-        storage ? h('div', { class: 'section' }, h('h5', {}, t('Storage')), storage) : null,
+        storage ? h('div', { class: 'section' }, h('h5', {}, t('Storage')), storage, safetyBox) : null,
         backup ? h('div', { class: 'section' }, h('h5', {}, t('Storage')), backup) : null,
+        h('div', { class: 'section' }, h('h5', {}, t('Sound')), micBox),
         h('div', { class: 'section' },
           h('h5', {}, t('Canvas')),
+          row(t('Invert PDF pages in dark mode'), mkToggle(() => s.darkPdfInvert === true, (v) => { s.darkPdfInvert = v; app.saveSettings(); }),
+            t('Softly invert vector PDF pages while dark mode is active without affecting transparent images or exports.')),
           row(t('Board link thumbnails'), mkToggle(() => s.boardLinkThumb !== false, (v) => { s.boardLinkThumb = v; app.saveSettings(); app.surface.invalidate(); }),
             t('Show thumbnail picture previews on board link cards by default.')),
           row(t('Elastic tether lines on excerpts'), mkToggle(() => s.showExcerptTethers !== false, (v) => { s.showExcerptTethers = v; app.saveSettings(); app.surface.invalidate(); }),
@@ -2439,6 +2493,7 @@ export function createPanels(app) {
   }
 
   const activeTagFilters = new Set();
+  let viewingBin = false;
   async function boardsGallery(opts = {}) {
     // Re-drawing in place (after a move, a new folder, a step into a folder)
     // must not go through open(), which treats a second open as "close". And
@@ -2446,30 +2501,33 @@ export function createPanels(app) {
     // covers the whole window, so there is no button behind it to toggle.
     if (!(currentKey === 'boards' && document.getElementById('boardList'))) {
       searchWords = '';          // a fresh look at My boards starts with no search
-      if (!opts.stay) activeTagFilters.clear();
+      if (!opts.stay) { activeTagFilters.clear(); viewingBin = false; }
       open('boards', t('My boards'), () => h('div', { id: 'boardList' }, h('p', { style: 'color:var(--text-2)' }, t('Loading…'))));
     }
-    const all = await window.board.boards.list();
-    if (!all.some((b) => b.id === app.store.doc.id)) all.unshift({
+    const allRaw = await window.board.boards.list();
+    const rawById = new Map((allRaw || []).map((x) => [x.id, x]));
+    const binnedList = Bin.binList(app.settings).filter((e) => rawById.has(e.id)).map((e) => ({ ...e, ...(rawById.get(e.id) || {}), name: rawById.get(e.id)?.name || e.name || '' }));
+    const all = Bin.shown(app.settings, allRaw);
+    if (!all.some((b) => b.id === app.store.doc.id) && !Bin.isBinned(app.settings, app.store.doc.id)) all.unshift({
       id: app.store.doc.id, name: app.store.doc.name, objects: app.store.count, modified: app.store.doc.modified,
       tags: app.store.doc.tags || app.store.doc.properties?.tags || []
     });
     // The board in front is shown as it is right now, not as it was at its last save.
     for (const b of all) if (b.id === app.store.doc.id) {
-      b.thumb = app.boardPictureFor?.() || b.thumb || null;
+      b.thumb = app.boardPictureFor?.(true) || b.thumb || null;
       b.tags = app.store.doc.tags || app.store.doc.properties?.tags || b.tags || [];
     }
     const host = document.getElementById('boardList');
     if (!host) return;
     // only in the usual folder, once that is known: while another is in use, boards filed from there are not "gone"
-    if (app.storageElsewhere === false && F.pruneBoards(app.settings, all)) app.saveSettings();
+    if (app.storageElsewhere === false && F.pruneBoards(app.settings, allRaw)) app.saveSettings();
     const here = app.boardFolder && F.folderPath(app.settings, app.boardFolder).length ? app.boardFolder : null;
     app.boardFolder = here;
     let list = F.boardsIn(app.settings, all, here);
     if (activeTagFilters.size > 0) {
       list = list.filter((b) => Array.isArray(b.tags) && [...activeTagFilters].every((t) => b.tags.includes(t)));
     }
-    const go = (id) => { app.boardFolder = id || null; boards({ stay: true }); };
+    const go = (id) => { viewingBin = false; app.boardFolder = id || null; boards({ stay: true }); };
     // the folder copy beside the boards (folders.json) follows too: a chosen boards folder, a second
     // computer on it and the phone's safe copy all read their folders from there
     const keep = () => { try { localStorage.setItem('gazboard.settings', JSON.stringify(app.settings)); } catch { /* storage refused */ } app.syncBoardPath?.(); app.queueCatalogue?.(); };
@@ -2534,6 +2592,55 @@ export function createPanels(app) {
         });
         side.appendChild(tagBtn);
       }
+    }
+
+    const binBtn = h('button', {
+      class: 'side-item side-bin' + (viewingBin ? ' here' : ''),
+      'data-bin-open': '1',
+      style: 'margin-top:16px;padding-inline-start:12px;'
+    },
+      h('span', { html: icon('trash', 15), style: 'display:flex;color:var(--text-2)' }),
+      h('span', { class: 'side-name' }, t('Bin')),
+      h('span', { class: 'side-count' }, String(binnedList.length)));
+    binBtn.addEventListener('click', () => { viewingBin = true; boards({ stay: true }); });
+    side.appendChild(binBtn);
+
+    if (viewingBin) {
+      main.appendChild(h('div', { class: 'gal-actions', style: 'justify-content:space-between;align-items:center' },
+        h('h4', { style: 'margin:0' }, t('Bin')),
+        binnedList.length ? h('button', { class: 'btn', onclick: async () => {
+          if (await app.confirm(t('Empty the Bin?'), t('{n} boards will be deleted for good. This cannot be undone.', { n: binnedList.length }), t('Empty the Bin'))) {
+            await app.emptyBin();
+            boards({ stay: true });
+          }
+        } }, t('Empty the Bin')) : null));
+      main.appendChild(h('p', { style: 'color:var(--text-2);font-size:13px;margin:8px 0 16px' },
+        t('Deleted boards wait here for {n} days, then go for good. Restore puts a board back in the folder it came from.', { n: Bin.BIN_DAYS })));
+      if (!binnedList.length) {
+        main.appendChild(h('p', { style: 'color:var(--text-2)' }, t('The Bin is empty.')));
+      } else {
+        const listEl = h('div', { class: 'bin-list' });
+        for (const b of binnedList) {
+          const bName = b.name || t('Untitled board');
+          const days = Bin.daysLeft(b);
+          const leftTxt = days <= 0 ? t('Goes for good today') : days === 1 ? t('Goes for good tomorrow') : t('Goes for good in {n} days', { n: days });
+          listEl.appendChild(h('div', { class: 'bin-row' },
+            h('div', { class: 'meta' },
+              h('b', { class: 'bt-name' }, bName),
+              h('small', { class: 'bt-date' }, t('Deleted {date}', { date: new Date(b.at || b.modified || Date.now()).toLocaleDateString() })),
+              h('small', { class: 'bt-date bin-left' }, leftTxt)),
+            h('div', { class: 'bin-buttons' },
+              h('button', { class: 'btn', onclick: async () => { await app.restoreBoard(b.id, bName); boards({ stay: true }); } }, t('Restore')),
+              h('button', { class: 'btn', onclick: async () => {
+                if (await app.confirm(t('Delete for good?'), t('"{name}" will be permanently removed.', { name: bName }), t('Delete for good'))) {
+                  await app.deleteForever(b.id);
+                  boards({ stay: true });
+                }
+              } }, t('Delete for good')))));
+        }
+        main.appendChild(listEl);
+      }
+      return;
     }
 
     const actions = h('div', { class: 'gal-actions' });
@@ -2783,7 +2890,7 @@ export function createPanels(app) {
             if (to === undefined) return;
             moveBoards(ids, to);
           } }),
-          h('span', { class: 'icon-btn', title: t('Delete'), html: icon('trash', 15), onclick: async (e) => { e.stopPropagation(); if (await app.confirm(t('Delete board?'), t('"{name}" will be permanently removed.', { name }), t('Delete'))) { await app.deleteBoard(b.id); boards({ stay: true }); } } })));
+          h('span', { class: 'icon-btn', title: t('Move to the Bin'), html: icon('trash', 15), onclick: async (e) => { e.stopPropagation(); if (await app.confirm(t('Move to the Bin'), t('Deleted a board by mistake? It waits in the Bin in My boards for 30 days.'), t('Move to the Bin'))) { await app.binBoard(b.id, name); boards({ stay: true }); } } })));
       tile.addEventListener('click', async () => {
         if (tile._dragged) return;
         // the board already in front: back to it as it is, not reloaded from disk (that wipes undo)
@@ -2791,6 +2898,7 @@ export function createPanels(app) {
         const data = await window.board.boards.load(b.id);
         if (data) { if (scope === 'search') searchWords = ''; await app.loadBoard(data); close(); }
         else if (b.id === app.store.doc.id) close();      // the board in front, not saved yet
+        else if (await app.boardWontOpen?.(b.id, name)) close();
       });
       pickUp(tile, { kind: 'board', id: b.id, name });
       const wrap = h('div', { class: 'tile-wrap board-wrap' + (input.checked ? ' ticked' : '') },
@@ -2988,14 +3096,15 @@ export function createPanels(app) {
       searchWords = '';          // a fresh look at My boards starts with no search
       open('boards', t('My boards'), () => h('div', { id: 'boardList' }, h('p', { style: 'color:var(--text-2)' }, t('Loading…'))));
     }
-    const all = await window.board.boards.list();
-    if (!all.some((b) => b.id === app.store.doc.id)) all.unshift({
+    const allRaw = await window.board.boards.list();
+    const all = Bin.shown(app.settings, allRaw);
+    if (!all.some((b) => b.id === app.store.doc.id) && !Bin.isBinned(app.settings, app.store.doc.id)) all.unshift({
       id: app.store.doc.id, name: app.store.doc.name, objects: app.store.count, modified: app.store.doc.modified
     });
     const host = document.getElementById('boardList');
     if (!host) return;
     // only in the usual folder, once that is known: while another is in use, boards filed from there are not "gone"
-    if (app.storageElsewhere === false && F.pruneBoards(app.settings, all)) app.saveSettings();
+    if (app.storageElsewhere === false && F.pruneBoards(app.settings, allRaw)) app.saveSettings();
     const here = app.boardFolder && F.folderPath(app.settings, app.boardFolder).length ? app.boardFolder : null;
     app.boardFolder = here;
     const list = F.boardsIn(app.settings, all, here);
@@ -3239,13 +3348,14 @@ export function createPanels(app) {
           if (to === undefined) return;
           moveBoards(ids, to);
         } }),
-        h('span', { class: 'icon-btn', title: t('Delete'), html: icon('trash', 16), onclick: async (e) => { e.stopPropagation(); if (await app.confirm(t('Delete board?'), t('"{name}" will be permanently removed.', { name }), t('Delete'))) { await app.deleteBoard(b.id); boards({ stay: true }); } } })
+        h('span', { class: 'icon-btn', title: t('Move to the Bin'), html: icon('trash', 16), onclick: async (e) => { e.stopPropagation(); if (await app.confirm(t('Move to the Bin'), t('Deleted a board by mistake? It waits in the Bin in My boards for 30 days.'), t('Move to the Bin'))) { await app.binBoard(b.id, name); boards({ stay: true }); } } })
       );
       row.addEventListener('click', async () => {
         if (row._dragged) return;
         if (b.id === app.store.doc.id) { if (scope === 'search') searchWords = ''; close(); return; }
         const data = await window.board.boards.load(b.id);
         if (data) { if (scope === 'search') searchWords = ''; await app.loadBoard(data); close(); }
+        else if (await app.boardWontOpen?.(b.id, name)) close();
       });
       pickUp(row, { kind: 'board', id: b.id, name });
       const wrap = h('div', { class: 'list-board' + (input.checked ? ' ticked' : ''), style: 'display:flex;align-items:center;gap:8px' },

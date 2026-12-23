@@ -29,8 +29,8 @@ function resolveObsidianVaultDir() {
   const regVault = reg?.data?.apps?.obsidian?.vaultPath || reg?.data?.obsidian?.vaultPath;
   if (regVault && fs.existsSync(regVault)) return regVault;
 
-  const nihon = path.join(os.homedir(), 'Documents', 'Obsidian Vaults', 'Nihon');
-  if (fs.existsSync(nihon)) return nihon;
+  const zettelkasten = path.join(os.homedir(), 'Documents', 'Obsidian Vaults', 'Zettelkasten');
+  if (fs.existsSync(zettelkasten)) return zettelkasten;
   return null;
 }
 
@@ -231,8 +231,14 @@ function probeLoopbackHttp(rawUrl, { method = 'GET', pathSuffix = '/', body = nu
       { method, timeout: timeoutMs, headers },
       (res) => {
         res.resume();
-        const online = res.statusCode >= 200 && res.statusCode < 500;
-        done({ online, status: res.statusCode, url: endpoint.origin });
+        const online = res.statusCode >= 200 && res.statusCode < 300;
+        const authRequired = res.statusCode === 401;
+        done({
+          online,
+          ...(authRequired ? { authRequired: true } : {}),
+          status: res.statusCode,
+          url: endpoint.origin
+        });
       }
     );
     req.on('timeout', () => {
@@ -246,7 +252,22 @@ function probeLoopbackHttp(rawUrl, { method = 'GET', pathSuffix = '/', body = nu
 }
 
 async function checkEcosystemHealth({ servicesOverride } = {}) {
+  const reg = servicesOverride ? null : resolveEcosystemRegistry();
   const services = servicesOverride || getEcosystemServices();
+  let deepTutorProbeUrl = services.deepTutor?.url;
+  let deepTutorHealthPath = '/health/live';
+  const rawDtHealth = services.deepTutor?.healthUrl
+    || reg?.data?.services?.deepTutor?.healthUrl
+    || reg?.data?.apps?.deepTutor?.healthUrl
+    || null;
+  if (rawDtHealth) {
+    try {
+      const parsed = new URL(rawDtHealth);
+      deepTutorProbeUrl = parsed.origin;
+      deepTutorHealthPath = `${parsed.pathname}${parsed.search}` || '/health/live';
+    } catch {}
+  }
+
   const [ragManager, obsidianAgentManager, ankiConnect, deepTutor] = await Promise.all([
     probeLoopbackHttp(services.ragManager?.url, { method: 'GET', pathSuffix: '/health' }),
     probeLoopbackHttp(services.obsidianAgentManager?.url, { method: 'GET', pathSuffix: '/' }),
@@ -255,7 +276,7 @@ async function checkEcosystemHealth({ servicesOverride } = {}) {
       pathSuffix: '/',
       body: JSON.stringify({ action: 'version', version: 6 })
     }),
-    probeLoopbackHttp(services.deepTutor?.url, { method: 'GET', pathSuffix: '/health' })
+    probeLoopbackHttp(deepTutorProbeUrl, { method: 'GET', pathSuffix: deepTutorHealthPath })
   ]);
 
   const mermaidExe = findMermaidManagerExecutable();

@@ -2,9 +2,9 @@
 > Permanent source of truth for what GaussBoard must do and feel like, linking every active feature to its architecture flow, trap guards, and verification command. *(Implementation code anchors live in `docs/ARCHITECTURE.md`.)*
 
 ## 1. Core Vision & User Experience Intent
-* **What This App Does (Plain English):** GaussBoard (v6.12.0) is an offline-first digital whiteboard and STEM engineering workstation for electrical engineering students, inspired by StarNote, Flexcil, LiquidText, and Microsoft OneNote.
+* **What This App Does (Plain English):** GaussBoard (v6.13.0) is an offline-first digital whiteboard and STEM engineering workstation for electrical engineering students, inspired by StarNote, Flexcil, LiquidText, and Microsoft OneNote.
 * **How It Must Feel to Use:** Pen writes like real ink with pressure and no visible smoothing lag, canvas pans and zooms instantly between 5% and 800%, everything works offline with no account and no cloud, and boards stay on the device while exporting cleanly to PNG, SVG, and PDF.
-* **Lineage:** Original heritage from GazBoard by MD. Fakhruddin Gazzali (theBoringCodes), v4.8.1 baseline. This GaussBoard line (maintained by Kazi S. Mostakim) extends it through v6.9.x to v6.12.0. Native file format is `.gaussboard`, with backward-compatible reads for `.gazboard` and `.openboard`. Primary target is Windows portable binaries.
+* **Lineage:** Original heritage from GazBoard by MD. Fakhruddin Gazzali (theBoringCodes), v4.8.1 baseline. This GaussBoard line (maintained by Kazi S. Mostakim) extends it through v6.9.x to v6.13.0 (adding sharp zoomed PDF tile overlays, offline Windows WinRT / Android ML Kit handwriting-to-text, non-blocking gentle autosave, ruler stretch handles, and fractional-DPI 1:1 canvas blitting; Lean single-PDF storage and the Deep PDF text layer remain queued below). Native file format is `.gaussboard`, with backward-compatible reads for `.gazboard` and `.openboard`. Primary target is Windows portable binaries.
 
 ## 2. Core Workspace Features (Do Not Break)
 
@@ -79,6 +79,12 @@ Centralized hardware-differentiated hold-gesture coordinator with dual dwell tim
 * **User Intention (Non-Negotiable):** Users holding a stylus or mouse on the board need intuitive modal inspection and shortcut rings without false triggers during quick sketching, tiny dot writes, or multi-touch zooms, and without leaving phantom one-point ink dots or orphan undo entries.
 * **Visual / UI Behavior:** A stationary hold on empty board opens the radial menu for a stylus or a context menu for a mouse; a post-stroke dwell converts freehand lines into geometric shapes; holding on a circuit component or answer cover opens its native action with strict priority; a second finger cancels pending holds immediately.
 * **Verified By:** `node --test test/hold-manager.test.mjs`
+
+### Sharp Zoomed PDFs And Offline Handwriting To Text
+On-demand vector PDF tile overlays at live screen sharpness when zoomed past the imported JPEG preview, paired with offline device-local handwriting-to-text (Windows WinRT and Android ML Kit), chunked gentle autosave, ruler stretch handles, and fractional-DPI 1:1 frozen-canvas blitting (v6.13.0).
+* **User Intention (Non-Negotiable):** Zoomed textbooks must stay sharp without abandoning GaussBoard's JPEG default or slowing ink strokes; handwriting conversion runs strictly on-device when requested and reverses in one Undo step; big-board autosaves must yield to active stylus input.
+* **Visual / UI Behavior:** Sharp PDF tiles ease in after zooming settles and pause immediately while any pointer is down; lassoed ink converts line-by-line into editable text boxes; autosave yields in short slices (`SLICE_MS`) and thumbnails render at idle; rulers expose drag-to-stretch handles with viewport tick culling; direct printing (`Ctrl+P`) and web `Ctrl+B`/`I`/`U` formatting work out of the box. *(Note: Lean single-PDF storage replacing upfront JPEG baking and Deep PDF text selection/highlight/links/`Alt+F` search remain queued in Section 4.)*
+* **Verified By:** `node scripts/smoke.js --new-features`
 
 ## 3. Domain Feature Modules
 *(Deep feature specs live in `docs/modules/` so this file stays a scannable map. Each module declares its own `[FEATURE]` entries.)*

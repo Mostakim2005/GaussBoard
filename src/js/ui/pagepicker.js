@@ -45,10 +45,12 @@ export const QUALITY = [
   { id: 4.2,  label: t('Maximum'),  dpi: 300, note: t('print resolution, large boards') }
 ];
 
+export const GRID_COLUMN_OPTIONS = Object.freeze([null, 2, 3, 4, 5, 6]);
+
 /**
  * @param {object} app
  * @param {{name:string, count:number, thumb:(n:number)=>Promise<string>}} doc
- * @returns {Promise<null | {pages:number[], layout, quality:number}>}
+ * @returns {Promise<null | {pages:number[], layout, quality:number, columns?:number}>}
  */
 export function choosePages(app, doc) {
   return new Promise((resolve) => {
@@ -59,6 +61,7 @@ export function choosePages(app, doc) {
 
     const chosen = new Set(Array.from({ length: doc.count }, (_, i) => i + 1));
     let layout = doc.count > 6 ? 'grid' : 'row';
+    let columns = null; // null = Auto
     let quality = app.settings.importQuality || 2;
     let cancelled = false;
 
@@ -139,6 +142,7 @@ export function choosePages(app, doc) {
             el.classList.toggle('primary', el.dataset.mode === id);
           fitRow.style.display = importMode === 'background' ? 'flex' : 'none';
           layoutRow.style.display = importMode === 'background' ? 'none' : 'flex';
+          colsRow.style.display = (importMode !== 'background' && layout === 'grid') ? 'flex' : 'none';
         });
         return b;
       })
@@ -170,11 +174,29 @@ export function choosePages(app, doc) {
           layout = id;
           for (const el of layoutRow.querySelectorAll('[data-layout]'))
             el.classList.toggle('primary', el.dataset.layout === id);
+          colsRow.style.display = (importMode !== 'background' && layout === 'grid') ? 'flex' : 'none';
         });
         return b;
       })
     );
     card.appendChild(layoutRow);
+
+    const colsRow = h('div', { class: 'pick-controls', style: 'margin-top:8px;display:' + (layout === 'grid' ? 'flex' : 'none') + ';' },
+      h('span', { style: 'font-size:13px;color:var(--text-2)' }, t('Columns')),
+      ...GRID_COLUMN_OPTIONS.map((col) => {
+        const key = col == null ? 'auto' : String(col);
+        const label = col == null ? t('Auto') : String(col);
+        const b = h('button', { class: 'btn' + (columns === col ? ' primary' : '') }, label);
+        b.dataset.cols = key;
+        b.addEventListener('click', () => {
+          columns = col;
+          for (const el of colsRow.querySelectorAll('[data-cols]'))
+            el.classList.toggle('primary', el.dataset.cols === key);
+        });
+        return b;
+      })
+    );
+    card.appendChild(colsRow);
 
     /* ---------------- quality ---------------- */
     const sizeHint = h('span', { class: 'pick-count' });
@@ -207,7 +229,9 @@ export function choosePages(app, doc) {
     function confirm() {
       const pages = [...chosen].sort((a, b) => a - b);
       if (!pages.length) return;
-      done({ pages, layout, quality, importMode, fitMode });
+      const result = { pages, layout, quality, importMode, fitMode };
+      if (layout === 'grid' && Number.isInteger(columns) && columns >= 1) result.columns = columns;
+      done(result);
     }
 
     /* ---------------- keeping the two inputs in step ---------------- */

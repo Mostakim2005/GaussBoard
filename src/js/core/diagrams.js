@@ -21,7 +21,7 @@ export function loadMermaid(app = null) {
       globalName: 'mermaid',
       vendorPath: './vendor/mermaid.min.js',
       sharedPath: './shared-lib/mermaid/mermaid.min.js',
-      downloadUrl: 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js',
+      downloadUrl: 'https://cdn.jsdelivr.net/npm/mermaid@10.9.8/dist/mermaid.min.js',
       app: app || (typeof window !== 'undefined' ? window.app : null)
     }).then((m) => {
       if (m) {
@@ -57,7 +57,7 @@ export function loadChartJs(app = null) {
       globalName: 'Chart',
       vendorPath: './vendor/chart.umd.min.js',
       sharedPath: './shared-lib/chartjs/chart.umd.min.js',
-      downloadUrl: 'https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js',
+      downloadUrl: 'https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js',
       app: app || (typeof window !== 'undefined' ? window.app : null)
     }).catch((err) => {
       chartJsPromise = null;

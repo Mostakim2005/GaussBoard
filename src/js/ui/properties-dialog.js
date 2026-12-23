@@ -311,7 +311,8 @@ export class PropertiesDialog {
   async loadWorkspaceSuggestions() {
     try {
       if (window.board?.boards?.list) {
-        const list = await window.board.boards.list();
+        const raw = await window.board.boards.list();
+        const list = typeof this.app?.listBoards === 'function' ? await this.app.listBoards() : (raw || []);
         const tagSet = new Set();
         const aliasSet = new Set();
         for (const b of list) {

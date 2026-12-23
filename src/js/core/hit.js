@@ -255,6 +255,35 @@ export function curtainAt(store, p, tol = 6) {
   return null;
 }
 
+/** Set by ui/voice.js so an expanded playing voice pill stays clickable without piercing concealed covers. */
+export const voiceOpen = { at: null };
+
+export function voiceAt(store, p, tol = 6) {
+  const order = store.doc.order;
+  if (typeof voiceOpen.at === 'function') {
+    const wide = voiceOpen.at(p);
+    if (wide && !ghost(wide)) {
+      const idx = order.indexOf(wide.id);
+      if (idx >= 0) {
+        for (let i = order.length - 1; i > idx; i--) {
+          const above = store.doc.objects[order[i]];
+          if (above && above.type === 'curtain' && above.revealed !== true && !ghost(above) && hitObject(above, p, tol)) {
+            return null;
+          }
+        }
+      }
+      return wide;
+    }
+  }
+  for (let i = order.length - 1; i >= 0; i--) {
+    const o = store.doc.objects[order[i]];
+    if (!o || o.type === 'stroke' || o.type === 'connector' || ghost(o)) continue;
+    if (!hitObject(o, p, tol)) continue;
+    return o.type === 'voice' ? o : null;
+  }
+  return null;
+}
+
 export function strokesAlong(store, a, b, radius) {
   const hits = [];
   const box = normalizeBox({ x: Math.min(a.x, b.x) - radius, y: Math.min(a.y, b.y) - radius, w: Math.abs(a.x - b.x) + radius * 2, h: Math.abs(a.y - b.y) + radius * 2 });

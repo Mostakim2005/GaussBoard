@@ -95,20 +95,64 @@ function requestLoopbackJson(rawUrl, { method = 'POST', pathSuffix = '/', body =
   });
 }
 
+const LEGACY_INGEST_EVENT_MAP = Object.freeze({
+  'board.synced': 'updated',
+  'board.updated': 'updated',
+  'board.created': 'created',
+  'board.deleted': 'deleted'
+});
+
 async function postRagIngestEvent(payload = {}, options = {}) {
   const cfg = resolveRagApiConfig();
   const apiUrl = options.apiUrl || cfg.url;
   const token = options.token !== undefined ? options.token : cfg.token;
+
+  const filePath = payload.file_path
+    || payload.filePath
+    || payload.obsidian_paths?.markdown
+    || payload.obsidianPaths?.markdown
+    || payload.board_path
+    || payload.boardPath
+    || null;
+  if (!filePath || typeof filePath !== 'string' || !filePath.trim()) {
+    return {
+      ok: false,
+      offline: false,
+      status: 400,
+      error: 'Missing required file_path for RAG ingest event'
+    };
+  }
+
+  const rawEvent = payload.event_type || payload.eventType || payload.event || 'updated';
+  const eventType = LEGACY_INGEST_EVENT_MAP[rawEvent] || String(rawEvent || 'updated');
+  const clusterSlug = typeof (payload.cluster_slug ?? payload.cluster) === 'string'
+    && String(payload.cluster_slug ?? payload.cluster).trim()
+    ? String(payload.cluster_slug ?? payload.cluster).trim()
+    : null;
+  const mediaRefs = Array.isArray(payload.notebooklm_media_refs)
+    ? payload.notebooklm_media_refs.filter((r) => typeof r === 'string' && r.trim()).map((r) => r.trim())
+    : [];
+
+  const body = {
+    ...payload,
+    source_app: payload.source_app || 'gaussboard',
+    file_path: filePath.trim(),
+    event_type: eventType,
+    ...(clusterSlug ? { cluster_slug: clusterSlug, cluster: payload.cluster || clusterSlug } : {}),
+    ...(mediaRefs.length ? { notebooklm_media_refs: mediaRefs } : {})
+  };
+  delete body.event;
+
   return requestLoopbackJson(apiUrl, {
     method: 'POST',
     pathSuffix: '/v1/ingest/event',
-    body: payload,
+    body,
     token,
     timeoutMs: options.timeoutMs || 5000
   });
 }
 
-async function searchRagEcosystem({ query, limit = 12, sources, cluster, domain, apiUrl, token, timeoutMs = 4000 } = {}) {
+async function searchRagEcosystem({ query, top_k, limit = 12, cluster, domain, apiUrl, token, timeoutMs = 4000 } = {}) {
   const q = String(query || '').trim();
   if (!q) return { ok: true, results: [], total: 0 };
 
@@ -117,32 +161,21 @@ async function searchRagEcosystem({ query, limit = 12, sources, cluster, domain,
   const resolvedToken = token !== undefined ? token : cfg.token;
   const normalizedCluster = typeof cluster === 'string' && cluster.trim() ? cluster.trim() : null;
   const normalizedDomain = typeof domain === 'string' && domain.trim() ? domain.trim() : null;
+  const rawTopK = Number(top_k ?? limit);
+  const resolvedTopK = Number.isFinite(rawTopK) ? Math.min(50, Math.max(1, Math.round(rawTopK))) : 12;
 
-  let res = await requestLoopbackJson(resolvedUrl, {
+  const res = await requestLoopbackJson(resolvedUrl, {
     method: 'POST',
     pathSuffix: '/v1/search',
     body: {
       query: q,
-      limit,
-      ...(Array.isArray(sources) && sources.length ? { sources } : {}),
+      top_k: resolvedTopK,
       ...(normalizedCluster ? { cluster: normalizedCluster } : {}),
       ...(normalizedDomain ? { domain: normalizedDomain } : {})
     },
     token: resolvedToken,
     timeoutMs
   });
-
-  if (!res.ok && res.status === 405) {
-    const qs = new URLSearchParams({ q, limit: String(limit) });
-    if (normalizedCluster) qs.set('cluster', normalizedCluster);
-    if (normalizedDomain) qs.set('domain', normalizedDomain);
-    res = await requestLoopbackJson(resolvedUrl, {
-      method: 'GET',
-      pathSuffix: `/v1/search?${qs.toString()}`,
-      token: resolvedToken,
-      timeoutMs
-    });
-  }
 
   const rawItems = Array.isArray(res.data?.results)
     ? res.data.results
@@ -173,7 +206,20 @@ async function searchRagEcosystem({ query, limit = 12, sources, cluster, domain,
   };
 }
 
-async function requestAudioTranscription({ audioPath, boardId, trackId, language = 'en', apiUrl, token, timeoutMs = 30000 } = {}) {
+async function requestAudioTranscription({ file_path, filePath, audio_path, audioPath, language = 'en', apiUrl, token, timeoutMs = 30000 } = {}) {
+  const resolvedFilePath = file_path || filePath || audio_path || audioPath || null;
+  if (!resolvedFilePath || typeof resolvedFilePath !== 'string' || !resolvedFilePath.trim()) {
+    return {
+      ok: false,
+      text: '',
+      cues: [],
+      segments: [],
+      engine: 'groq-whisper-v3',
+      offline: false,
+      error: 'Missing required file_path for transcription'
+    };
+  }
+
   const cfg = resolveRagApiConfig();
   const resolvedUrl = apiUrl || cfg.url;
   const resolvedToken = token !== undefined ? token : cfg.token;
@@ -182,65 +228,55 @@ async function requestAudioTranscription({ audioPath, boardId, trackId, language
     method: 'POST',
     pathSuffix: '/v1/transcribe',
     body: {
-      source_app: 'gaussboard',
-      board_id: boardId || null,
-      track_id: trackId || null,
-      audio_path: audioPath || null,
-      language
+      file_path: resolvedFilePath.trim(),
+      ...(language ? { language } : {})
     },
     token: resolvedToken,
     timeoutMs
   });
 
+  const segments = Array.isArray(res.data?.segments)
+    ? res.data.segments
+    : (Array.isArray(res.data?.cues) ? res.data.cues : []);
+  const cues = Array.isArray(res.data?.cues) ? res.data.cues : segments;
+
   return {
     ok: res.ok,
     text: res.data?.text || '',
-    cues: Array.isArray(res.data?.cues) ? res.data.cues : [],
+    cues,
+    segments,
     engine: res.data?.engine || 'groq-whisper-v3',
     offline: !!res.offline,
     error: res.ok ? null : (res.error || 'Transcription failed')
   };
 }
 
-async function sendToDeepTutor({ mode = 'ask', prompt = '', title = '', boardId = null, xrefId = null, sourceUri = null, markdown = '', apiUrl, webUrl, token, timeoutMs = 5000 } = {}) {
+async function sendToDeepTutor({ mode = 'ask', prompt = '', title = '', boardId = null, xrefId = null, sourceUri = null, webUrl } = {}) {
   const cfg = resolveDeepTutorConfig();
-  const resolvedApiUrl = apiUrl || cfg.url;
   const resolvedWebUrl = String(webUrl || cfg.webUrl || 'http://127.0.0.1:3782').replace(/\/+$/, '');
-  const resolvedToken = token !== undefined ? token : cfg.token;
 
+  // DeepTutor does not expose a tutoring context ingest endpoint (/api/v1/context);
+  // build the canonical web deep-link cleanly without firing a guaranteed 404 POST.
   const qs = new URLSearchParams({
     source: 'gaussboard',
-    mode: String(mode || 'ask'),
-    board: String(boardId || ''),
-    xref: String(xrefId || '')
+    mode: String(mode || 'ask')
   });
-  const fallbackUrl = `${resolvedWebUrl}/?${qs.toString()}`;
-
-  const res = await requestLoopbackJson(resolvedApiUrl, {
-    method: 'POST',
-    pathSuffix: '/api/v1/context',
-    body: {
-      mode,
-      prompt,
-      title,
-      source_app: 'gaussboard',
-      board_id: boardId,
-      xref_id: xrefId,
-      source_uri: sourceUri,
-      content: markdown
-    },
-    token: resolvedToken,
-    timeoutMs
-  });
+  if (boardId) qs.set('board', String(boardId));
+  if (xrefId) qs.set('xref', String(xrefId));
+  if (title) qs.set('title', String(title));
+  if (prompt) qs.set('prompt', String(prompt));
+  if (sourceUri) qs.set('source_uri', String(sourceUri));
+  const deepLinkUrl = `${resolvedWebUrl}/?${qs.toString()}`;
 
   return {
-    ok: res.ok,
-    status: res.status || null,
-    data: res.data || null,
-    sessionUrl: res.data?.session_url || res.data?.url || fallbackUrl,
-    webUrl: fallbackUrl,
-    offline: !!res.offline,
-    error: res.ok ? null : (res.error || 'DeepTutor unavailable')
+    ok: true,
+    mode: 'web-deeplink',
+    status: null,
+    data: null,
+    sessionUrl: deepLinkUrl,
+    webUrl: deepLinkUrl,
+    offline: false,
+    error: null
   };
 }
 

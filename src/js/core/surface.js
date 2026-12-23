@@ -1,13 +1,13 @@
 // The canvas view: sizing, the draw loop, culling, overlays.
 
 import { Camera } from './camera.js';
-import { drawBackground, drawRuling, drawObject, drawSelection, drawMemberOutline, drawLockBadge, drawGroupHint, drawLockedOutline, FONT, setDarkBoard, isDarkBoard, setPageColor, setTransparentExport, faceOf, inkPaint, setPaintBand, sharpCanvases } from './render.js';
+import { drawBackground, drawRuling, drawObject, drawSelection, drawMemberOutline, drawLockBadge, drawGroupHint, drawLockedOutline, FONT, setDarkBoard, isDarkBoard, setInvertPdfDark, isInvertPdfDark, setPageColor, setTransparentExport, faceOf, inkPaint, setPaintBand, sharpCanvases } from './render.js';
 import { worldBounds, boundsOf } from './store.js';
 import { pageRects, pageMarginRects, pageIndexForBox, pageIndexForBoxIn, stripBounds } from './pages.js';
 import { boxesIntersect, boxContains } from './util.js';
 import { replayDisplayMode, replayInkEnabled, replaySceneFilter, replayStrokesForTrack } from './replay-clock.js';
 import { currentLanguage } from '../i18n.js';
-import { route as connectorRoute, midPoint } from './connectors.js';
+import { route as connectorRoute, midPoint, boxNow } from './connectors.js';
 import { splineHandleScreenMap, splineBounds } from './splines.js';
 import { rotatePoint } from './util.js';
 
@@ -38,6 +38,7 @@ export class Surface {
     this.width = 0; this.height = 0;
     this.dirty = true;
     this.overlays = [];        // fn(ctx, surface) drawn in screen space
+    this.underlays = [];       // fn(ctx, surface) drawn in world space under selection chrome (and under concealed covers)
     this.wet = null;           // in-progress stroke object
     this.laser = [];           // pointer trail: {x,y,t} world points, never saved
     this.ghosts = [];          // View mode highlighter marks: {obj,t}, fade by themselves, never saved
@@ -305,12 +306,12 @@ export class Surface {
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
 
-  selectionBounds() {
+  selectionBounds(onScreen = false) {
     let b = null;
     for (const id of this.selection) {
       const o = this.store.get(id);
       if (!o) continue;
-      const ob = worldBounds(o);
+      const ob = onScreen ? boxNow(o) : worldBounds(o);
       b = b ? {
         x: Math.min(b.x, ob.x), y: Math.min(b.y, ob.y),
         w: Math.max(b.x + b.w, ob.x + ob.w) - Math.min(b.x, ob.x),
@@ -328,7 +329,7 @@ export class Surface {
   }
 
   selectionScreenBox(pad = 6) {
-    const b = this.selectionBounds();
+    const b = this.selectionBounds(true);
     return this.screenBoxFor(b, pad);
   }
 
@@ -1265,10 +1266,22 @@ export class Surface {
       }
     }
 
+    if (this.underlays.length) {
+      ctx.save();
+      cam.apply(ctx);
+      for (const fn of this.underlays) fn(ctx, this);
+      // Keep concealed answer covers strictly above expanded voice players/underlays.
+      for (const cover of this.concealedCovers()) drawObject(ctx, cover);
+      ctx.restore();
+    }
+
     const lone = this.selection.size === 1 ? this.store.get([...this.selection][0]) : null;
     if (lone && lone.type === 'connector') {
       // an arrow on its own is handled by its ends and its middle, not by a box
       this.drawArrowChrome(ctx, lone);
+    } else if (lone && this.selectionBoxFor?.(lone.id)) {
+      const box = this.screenBoxFor(this.selectionBoxFor(lone.id), 6);
+      if (box) drawSelection(ctx, box, { handles: false });
     } else if (this.selection.size) {
       const locked = this.selectionIsLocked();
       if (this.selection.size > 1) for (const id of this.selection) { const o = this.store.get(id); if (o) drawMemberOutline(ctx, cam, o); }
@@ -1720,11 +1733,13 @@ export class Surface {
    */
   renderTo(box, scale = 2, background = true, ruling = background) {
     const wasDark = isDarkBoard();
+    const wasInvertPdf = isInvertPdfDark();
     setDarkBoard(false);
+    setInvertPdfDark(false);
     setPageColor(this.store?.doc?.background?.color);
     setTransparentExport(!background);
     try { return this._renderTo(box, scale, background, ruling); }
-    finally { setTransparentExport(false); setDarkBoard(wasDark); }
+    finally { setTransparentExport(false); setDarkBoard(wasDark); setInvertPdfDark(wasInvertPdf); }
   }
 
   _renderTo(box, scale = 2, background = true, ruling = background) {
