@@ -69,6 +69,10 @@ const EDGE_PANNABLE = new Set(['lasso', 'marquee', 'move', 'resize', 'rotate', '
 export const INK_TOOLS = new Set(['pen', 'highlighter', 'brush', 'fountain', 'calligraphy', 'whiteout']);
 export const isInkTool = (t) => INK_TOOLS.has(t);
 
+const TAIL_GAP = 120;
+const TAIL_AGAIN = 200;
+const TAIL_NEAR = 80;
+
 export class Interaction {
   constructor(app, opts = {}) {
     this.app = app;
@@ -284,7 +288,7 @@ export class Interaction {
 
   toolFor(e) {
     if (this.spaceDown || e.button === 1) return 'pan';
-    if (e.pointerType === 'pen' && (e.buttons & 32 || e.button === 5)) return 'eraser';  // pen tail
+    if (e.pointerType === 'pen' && (e.buttons & 32 || e.button === 5 || this.tailAgain(e))) return 'eraser';  // pen tail
     /*
      * The side button on a stylus, held while the tip is writing.
      *
@@ -688,7 +692,13 @@ export class Interaction {
       case 'spline':
         this.startSplinePress(e, sp, wp);
         break;
-      case 'eraser': this.startErase(wp); if (this.action) this.placeRing(sp, this.action.radiusPx); break;
+      case 'eraser':
+        this.startErase(wp);
+        if (this.action) {
+          this.placeRing(sp, this.action.radiusPx);
+          this.action.tail = e.pointerType === 'pen' && (!!(e.buttons & 32) || e.button === 5 || this.tailAgain(e));
+        }
+        break;
       case 'lasso':
         // after a lasso select, dragging inside the selection moves it
         if (this.startMoveOnSelection(wp)) break;
@@ -818,7 +828,53 @@ export class Interaction {
     return true;
   }
 
+  /** The eraser end, back on the glass a blink after it lifted (see TAIL_AGAIN)? */
+  tailAgain(e) {
+    const u = this._tailUp;
+    if (!u || (e.buttons & 2) || performance.now() - u.at > TAIL_AGAIN) return false;
+    const sp = this.surface.screenPoint(e);
+    return Math.hypot(sp.x - u.sp.x, sp.y - u.sp.y) <= TAIL_NEAR;
+  }
+
+  /** Is a pen's own stroke (not a finger's or a mouse's) under way? */
+  penDrawing() {
+    return !!this.action && this.action.type === 'draw' && !this.app.viewMode && this.pointers.get(this.actionId)?.type === 'pen';
+  }
+
+  /** Let go of the pen's stroke: kept as ink, or discarded when flipping mid-stroke to eraser tail. */
+  endPenStroke(keep) {
+    const a = this.action;
+    if (!a) return;
+    this.cancelHold?.();
+    this.cancelShapeHold?.();
+    this.stopEdgePan?.();
+    PencilSound.stop();
+    this.surface.wetTail = null;
+    this.pointers.delete(this.actionId);
+    if (keep) this.finishStroke(a);
+    this.discardTapMark?.();
+  }
+
+  /** The pen is drawing, and now reports its blunt eraser end (buttons & 32). */
+  tailInMidStroke(e, sp, wp) {
+    const a = this.action;
+    const lost = performance.now() - (a.heardAt || 0) > TAIL_GAP;
+    const trail = lost ? [] : [...(a.pieces || []).flatMap((o) => o.points), ...(a.obj?.points || [])];
+    this.endPenStroke(lost);
+    this.pointers.set(e.pointerId, { sp, wp, type: 'pen' });
+    try { this.canvas.setPointerCapture?.(e.pointerId); } catch { /* synthetic pointer */ }
+    this.startErase(trail.length ? { x: trail[0].x, y: trail[0].y } : wp);
+    const er = this.action;
+    if (!er) { this.surface.invalidate(); return; }
+    er.tail = true;
+    this.actionId = e.pointerId;
+    for (const q of [...trail.slice(1), wp]) { this.eraseSweep(er, er.last, q); er.last = er.cursor = { x: q.x, y: q.y }; }
+    this.placeRing(sp, er.radiusPx);
+    this.surface.invalidate();
+  }
+
   onMove(e) {
+    this.surface.handAt = performance.now();
     // Only a pointer that is pressing counts as a hand at work. A mouse merely hovering - or a pen's
     // tail held over the glass - keeps moving too, and it must not keep a stuck gesture alive.
     if ((e.buttons & 1) || e.pressure > 0) this._heardAt = performance.now();
@@ -1359,6 +1415,7 @@ export class Interaction {
         break;
       case 'erase':
         this.finishErase(a);
+        if (a.tail) this._tailUp = { at: performance.now(), sp };
         // back to the resting size where the pen or mouse still hovers; a finger has no hover, so it goes
         if (e && e.pointerType === 'touch') this.hideRing();
         else if (this.tool !== 'eraser' && !(e && e.pointerType === 'pen' && (e.buttons & 32))) this.hideRing();
@@ -1968,7 +2025,7 @@ export class Interaction {
       this._shapeHoldTimer = null;
       if (this.action !== a || a.pieces?.length || (a.obj.points?.length || 0) < 5) return;
       const r = recognize(a.obj.points);
-      const fit = r ? fitError(a.obj.points, r.kind, r) : 1;
+      const fit = r ? (r.fit ?? fitError(a.obj.points, r.kind, r)) : 1;
       if (r && r.confidence > 0.6 && fit < MAX_FIT_ERROR) {
         a.heldShape = r;
         a.snappedByHold = true;
@@ -1985,14 +2042,15 @@ export class Interaction {
     const pts = a.obj?.points || a.points;
     if (!pts || pts.length < 5) return false;
     const r = a.heldShape || recognize(pts);
-    const fit = r ? fitError(pts, r.kind, r) : 1;
+    const fit = r ? (r.fit ?? fitError(pts, r.kind, r)) : 1;
     if (!r || r.confidence <= 0.6 || fit >= MAX_FIT_ERROR) return false;
     a.heldShape = r;
     a.snappedByHold = true;
     if (!a.obj && this.store) {
       const shape = {
         id: uid('sh'), type: 'shape', kind: r.kind === 'circle' ? 'ellipse' : r.kind,
-        x: r.x, y: r.y, w: r.w, h: r.h, rotation: 0,
+        x: r.x, y: r.y, w: r.w, h: r.h, rotation: r.rotation || 0,
+        ...(r.kind === 'parallelogram' ? { skew: r.skew } : {}),
         stroke: this.app?.settings?.penColor || '#201f1e',
         fill: 'none',
         lineWidth: Math.max(2, (this.app?.settings?.penWidth || 4) * 0.9)
@@ -2680,11 +2738,12 @@ export class Interaction {
     if ((this.app.settings.inkToShape || a.heldShape) && obj.tool === 'pen' && obj.effect !== 'pencil' && obj.effect !== 'neon') {
       const r = a.heldShape || recognize(obj.points);
       // classified AND actually shaped like the thing it was classified as
-      const fit = r ? fitError(obj.points, r.kind, r) : 1;
+      const fit = r ? (r.fit ?? fitError(obj.points, r.kind, r)) : 1;
       if (r && r.confidence > 0.6 && fit < MAX_FIT_ERROR) {
         const shape = {
           id: uid('sh'), type: 'shape', kind: r.kind === 'circle' ? 'ellipse' : r.kind,
-          x: r.x, y: r.y, w: r.w, h: r.h, rotation: 0,
+          x: r.x, y: r.y, w: r.w, h: r.h, rotation: r.rotation || 0,
+          ...(r.kind === 'parallelogram' ? { skew: r.skew } : {}),
           stroke: obj.color, fill: 'none', lineWidth: Math.max(2, obj.width * 0.9),
           attachedTo: obj.attachedTo
         };

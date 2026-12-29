@@ -4,8 +4,27 @@ Tracks all audited commits from the original upstream repository so future `upst
 
 - **Upstream Remote:** `https://github.com/fahim9778/GazBoard.git` (`upstream/main`)
 - **Merge Base:** `84c26437`
-- **Last Audited Commit:** `29c5c76` (`v7.1.3` + PR #56, audited and selectively integrated 2026-12-23 on branch `gaussboard-auditor`)
-- **Next Audit Command:** `git log --oneline --no-merges 29c5c76..upstream/main`
+- **Last Audited Commit:** `498919a` (`v8.0.1`, audited and selectively integrated 2026-12-29 on `main`)
+- **Next Audit Command:** `git log --oneline --no-merges 498919a..upstream/main`
+
+## Audited Commits (`29c5c76..498919a`)
+
+### Modify & Port (Selectively Integrated into `main`)
+
+| Hash | Upstream Subject | Verdict | Rationale |
+| :--- | :--- | :--- | :--- |
+| `02e4752` | Release 7.1.4: shapes recognised as drawn, no resize handles after straightening | `modify-and-port` | Applied upgraded `src/js/core/recognize.js` (closed-loop gap/overshoot trim, rotation-aware `fitError`) and wired `r.fit`/`r.rotation` into `tools.js` while keeping GaussBoard's custom ink/drafting pipeline and skipping upstream version bumps. |
+| `16accce` | Release 7.1.5: parallelograms and slanted diamonds straighten properly, trapeziums stay as ink | `modify-and-port` | Ported `parallelogramCorners` + `skew` across `recognize.js`, `render.js`, `hit.js`, `export.js`, `palettes.js`, `tools.js`, and all 7 locales. |
+| `aff72e0` | Release 7.2.0: hold to straighten, your own templates, pen side button jobs | `modify-and-port` | Preserved GaussBoard's superior `HoldGestureManager` (`hold-manager.js` + `armShapeHold`) instead of upstream hold-to-straighten; fed upgraded `recognize.js` (`fit`/`rotation`/`skew`) into existing hooks; deferred upstream `mytemplates.js` / side-button UI refactor for separate low-risk follow-up. |
+| `cab0e9b` | Release 8.0.0: duoWrite, a calculator, and a smoother start | `modify-and-port` | Ported the self-contained pen eraser-end mid-stroke / rapid-re-touch fix (`TAIL_GAP`/`TAIL_AGAIN`/`tailInMidStroke`/`endPenStroke`) and `surface.handAt` into `tools.js`. Skipped upstream `calculator.js` (GaussBoard owns `scientific-math.js`/SymPy), upstream `duoWrite` (GaussBoard owns `sync/` + deferred Queue 5), and `news.js`. |
+| `83fc732` | Release 8.0.1: only one window ever, a quicker start, and a pen on the starting screen | `modify-and-port` | Ported `makingWindow` and `starting` re-entrancy guards in `main.js` (`createWindow`, `onSecondInstance`) while preserving GaussBoard's headless CLI, Triarchy deep links, and `fh.sync()` IPC. |
+
+### Skipped (`29c5c76..498919a`)
+
+| Hash | Upstream Subject | Verdict | Rationale |
+| :--- | :--- | :--- | :--- |
+| `3172e46` | README: duoWrite with its logo, and the calculator | `skip` | GazBoard-specific branding/marketing assets; GaussBoard maintains its own docs. |
+| `498919a` | Document pending SignPath application and Windows code signing policy | `skip` | Upstream GazBoard-specific SignPath application notice in `README.md`. |
 
 ## Audited Commits (`f6e4c31..29c5c76`)
 

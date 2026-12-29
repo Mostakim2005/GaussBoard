@@ -56,7 +56,7 @@ export function hitObject(o, p, tol = 6) {
     if (!pointInBox(lp, { x: b.x - tol, y: b.y - tol, w: b.w + tol * 2, h: b.h + tol * 2 })) return false;
     const filled = o.fill && o.fill !== 'none';
     sc.save();
-    shapePath(sc, o.kind, o.x, o.y, o.w, o.h);
+    shapePath(sc, o.kind, o.x, o.y, o.w, o.h, o.skew);
     let hit = false;
     if (filled && o.kind !== 'line' && o.kind !== 'arrow' && o.kind !== 'doubleArrow') hit = sc.isPointInPath(lp.x, lp.y);
     if (!hit) {
@@ -313,7 +313,7 @@ export function outlineAlong(o, a, b, radius) {
   if (!sc) return false;
   const steps = Math.max(2, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / Math.max(2, radius / 2)));
   sc.save();
-  shapePath(sc, o.kind, o.x, o.y, o.w, o.h);
+  shapePath(sc, o.kind, o.x, o.y, o.w, o.h, o.skew);
   sc.lineWidth = (o.lineWidth || 3) + radius * 2;
   sc.lineCap = 'round'; sc.lineJoin = 'round';
   let hit = false;

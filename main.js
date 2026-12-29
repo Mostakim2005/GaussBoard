@@ -1224,7 +1224,11 @@ async function openBoardPath(filePath) {
   }
 }
 
+let makingWindow = false;
 function createWindow() {
+  if (makingWindow || (mainWindow && !mainWindow.isDestroyed())) return mainWindow;
+  makingWindow = true;
+  try {
   const saved = loadWindowState();
   mainWindow = new BrowserWindow({
     width: saved?.width ?? 1440, height: saved?.height ?? 900,
@@ -1330,6 +1334,11 @@ function createWindow() {
     if (safeUrl) shell.openExternal(safeUrl).catch(() => {});
     return { action: 'deny' };
   });
+  return mainWindow;
+  } finally {
+    makingWindow = false;
+    starting = false;
+  }
 }
 
 function createWhiteboardWindow(opts = {}) {
@@ -2644,7 +2653,7 @@ async function whenAnotherIsRunning() {
   app.exit(0);
 }
 
-let quitting = false, relaunchAsked = false;
+let quitting = false, relaunchAsked = false, starting = true;
 function onSecondInstance(argv, additionalData) {
   Instance.acknowledge(app.getPath('userData'), additionalData && additionalData.token);
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -2653,6 +2662,9 @@ function onSecondInstance(argv, additionalData) {
     mainWindow.focus();
   } else if (quitting) {
     if (!relaunchAsked) { relaunchAsked = true; app.relaunch(); }
+    return;
+  } else if (starting) {
+    // Still booting the first window; do not spawn a duplicate window.
     return;
   } else if (app.isReady()) {
     createWindow();
