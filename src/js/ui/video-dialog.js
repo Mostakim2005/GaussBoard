@@ -597,6 +597,19 @@ export class VideoPlayerDialog {
     this.currentTime = seconds;
   }
 
+  /** One-click auto-labeled timestamp bookmark (Queue 4 QoL): bypasses inline form. */
+  quickAddTimestampBookmark() {
+    const tSec = Math.max(0, Math.floor(this.currentTime || 0));
+    const label = t('Moment at {time}', { time: formatTime(tSec) });
+    if (!Array.isArray(this.videoObj.bookmarks)) this.videoObj.bookmarks = [];
+    this.videoObj.bookmarks.push({ time: tSec, label });
+    this.videoObj.bookmarks.sort((a, b) => a.time - b.time);
+    this.app.store?.commit?.('add video bookmark', [{ t: 'update', id: this.videoObj.id, patch: { bookmarks: [...this.videoObj.bookmarks] } }]);
+    this.renderBookmarks?.();
+    this.app.toast?.(label);
+    return { time: tSec, label };
+  }
+
   addTimestampBookmark() {
     const initialSec = Math.max(0, Math.floor(this.currentTime || 0));
     const host = this.bookmarkListEl?.parentElement;

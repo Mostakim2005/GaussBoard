@@ -3367,6 +3367,17 @@ class App {
     this.searchDialog.toggle(q);
   }
 
+  togglePdfFindBar() {
+    if (!this.pdfFindBar) {
+      import('./ui/pdf-find-bar.js').then((m) => {
+        this.pdfFindBar = new m.PdfFindBar(this);
+        this.pdfFindBar.toggle();
+      });
+    } else {
+      this.pdfFindBar.toggle();
+    }
+  }
+
   toggleNoteOverview() {
     if (!this.noteOverview) this.noteOverview = new NoteOverviewDrawer(this);
     this.noteOverview.toggle();
@@ -6154,6 +6165,11 @@ class App {
     if (mod && e.shiftKey && (e.key === 'k' || e.key === 'K')) {
       e.preventDefault();
       this.openChemicalSketcher();
+      return;
+    }
+    if (e.altKey && !mod && !e.shiftKey && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      this.togglePdfFindBar();
       return;
     }
     if (mod && (e.key === 'f' || e.key === 'k')) {

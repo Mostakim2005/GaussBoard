@@ -527,7 +527,6 @@
   "none selected": "কিছুই সিলেক্ট করা নেই",
   "Import {n} page": "{n}টি পেজ ইমপোর্ট করুন",
   "Import {n} pages": "{n}টি পেজ ইমপোর্ট করুন",
-  "{dpi} dpi · about {mb} MB on the board": "{dpi} dpi · বোর্ডে প্রায় {mb} MB",
   "Solid": "একরঙা",
   "Rainbow": "রংধনু",
   "Galaxy": "গ্যালাক্সি",
@@ -2566,5 +2565,15 @@
   "Too short to keep. Press Done after you have spoken.": "রাখার জন্য খুব ছোট। কথা বলার পরে \"হয়ে গেছে\" চাপুন।",
   "Could not keep the recording": "রেকর্ডিংটি রাখা গেল না",
   "A <b>tap</b> plays the note and another pauses it, with any tool. While it plays, a tap on its bars jumps there. Drag it next to the step it explains.": "যেকোনো টুল দিয়ে একটি <b>ট্যাপে</b> নোটটি বাজে, আরেক ট্যাপে থামে। বাজার সময় বারগুলোর ওপর ট্যাপ করলে সেখানে চলে যায়। যে ধাপটি ব্যাখ্যা করে, তার পাশে টেনে রাখুন।",
-  "This note could not be played on this device": "এই ডিভাইসে নোটটি বাজানো গেল না"
+  "This note could not be played on this device": "এই ডিভাইসে নোটটি বাজানো গেল না",
+  "Lean PDF": "হালকা PDF",
+  "Linked PDF": "লিঙ্ক করা PDF",
+  "Baked Images": "ছবি হিসেবে সংরক্ষিত",
+  "{dpi} dpi · about {size} on the board": "{dpi} dpi · বোর্ডে প্রায় {size}",
+  "{mode} · about {size} on the board": "{mode} · বোর্ডে প্রায় {size}",
+  "Indexing PDF text…": "PDF টেক্সট ইনডেক্স করা হচ্ছে…",
+  "No PDF text matches": "PDF টেক্সটে কোনো মিল পাওয়া যায়নি",
+  "Find in PDF text (Alt+F)…": "PDF টেক্সটে খুঁজুন (Alt+F)…",
+  "Previous match": "আগের মিল",
+  "Next match": "পরের মিল"
 }

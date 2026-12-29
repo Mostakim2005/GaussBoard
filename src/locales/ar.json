@@ -527,7 +527,6 @@
   "none selected": "لم يُحدد شيء",
   "Import {n} page": "استيراد الصفحات ({n})",
   "Import {n} pages": "استيراد الصفحات ({n})",
-  "{dpi} dpi · about {mb} MB on the board": "{dpi} نقطة/بوصة · نحو {mb} MB على اللوحة",
   "Solid": "خالص",
   "Rainbow": "قوس قزح",
   "Galaxy": "مجرّة",
@@ -2566,5 +2565,15 @@
   "Too short to keep. Press Done after you have spoken.": "أقصر من أن يُحفظ. اضغط «تم» بعد أن تتكلم.",
   "Could not keep the recording": "تعذّر حفظ التسجيل",
   "A <b>tap</b> plays the note and another pauses it, with any tool. While it plays, a tap on its bars jumps there. Drag it next to the step it explains.": "<b>نقرة</b> تشغّل الملاحظة وأخرى توقفها مؤقتًا، بأي أداة. أثناء التشغيل، النقر على أشرطتها ينتقل إلى ذلك الموضع. اسحبها بجانب الخطوة التي تشرحها.",
-  "This note could not be played on this device": "تعذّر تشغيل هذه الملاحظة على هذا الجهاز"
+  "This note could not be played on this device": "تعذّر تشغيل هذه الملاحظة على هذا الجهاز",
+  "Lean PDF": "PDF خفيف",
+  "Linked PDF": "PDF مرتبط",
+  "Baked Images": "صور مدمجة",
+  "{dpi} dpi · about {size} on the board": "{dpi} نقطة/بوصة · حوالي {size} على اللوحة",
+  "{mode} · about {size} on the board": "{mode} · حوالي {size} على اللوحة",
+  "Indexing PDF text…": "جارٍ فهرسة نص PDF…",
+  "No PDF text matches": "لا توجد نتائج في نص PDF",
+  "Find in PDF text (Alt+F)…": "بحث في نص PDF (Alt+F)…",
+  "Previous match": "النتيجة السابقة",
+  "Next match": "النتيجة التالية"
 }

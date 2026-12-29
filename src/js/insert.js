@@ -274,30 +274,76 @@ export async function insertDocument(app, filePath, opts = {}) {
     if (!pages) {
       if (total === 1) { pages = [1]; layout = layout || 'row'; }
       else {
-        const choice = await choosePages(app, { name, count: total, thumb: (n) => doc.thumb(n) });
+        const choice = await choosePages(app, {
+          name,
+          count: total,
+          rawPdfBytes: original ? original.byteLength : 0,
+          canLink: !!filePath && typeof window !== 'undefined' && !!window.board?.readFile,
+          thumb: (n) => doc.thumb(n)
+        });
         if (!choice) { await doc.destroy(); app.toast(t('Import cancelled')); return null; }
         pages = choice.pages;
         layout = choice.layout;
-        opts = { ...opts, quality: choice.quality, importMode: choice.importMode, fitMode: choice.fitMode, columns: choice.columns ?? null };
+        opts = {
+          ...opts,
+          quality: choice.quality,
+          importMode: choice.importMode,
+          fitMode: choice.fitMode,
+          columns: choice.columns ?? null,
+          storageMode: choice.storageMode || opts.storageMode || 'baked'
+        };
       }
     }
     layout = layout || (pages.length > 6 ? 'grid' : 'row');
+
+    const pdfOutline = typeof doc.getOutline === 'function' ? await doc.getOutline() : [];
+    const requestedStorage = opts.storageMode || 'baked';
+    let pdfId = null;
+    if (requestedStorage === 'attached' && original) {
+      pdfId = await keepPdf(original);
+    } else if (requestedStorage === 'linked' && filePath) {
+      pdfId = 'linked_' + Date.now().toString(36);
+    }
+    const useLeanLazy = (requestedStorage === 'attached' && !!pdfId) || (requestedStorage === 'linked' && !!filePath);
 
     renderProgress = app.showProgress(t('Importing {name}', { name }), pages.length === 1
       ? t('Rendering {n} page…', { n: pages.length })
       : t('Rendering {n} pages…', { n: pages.length }));
     const rendered = [];
-    for (let i = 0; i < pages.length; i++) {
-      renderProgress.update((i + 1) / pages.length, t('Rendering page {page} ({n} of {total})…', { page: pages[i], n: i + 1, total: pages.length }));
-      rendered.push(await doc.render(pages[i], opts.quality ?? app.settings.importQuality ?? 2, undefined, undefined, { vector: !!original }));
+    if (useLeanLazy) {
+      for (let i = 0; i < pages.length; i++) {
+        renderProgress.update((i + 1) / pages.length, t('Rendering page {page} ({n} of {total})…', { page: pages[i], n: i + 1, total: pages.length }));
+        const sz = await doc.pageSize(pages[i]);
+        rendered.push({
+          dataUrl: null,
+          width: sz.width,
+          height: sz.height,
+          page: pages[i],
+          vector: true,
+          pdf: {
+            id: pdfId,
+            page: pages[i],
+            lazy: true,
+            mode: requestedStorage,
+            ...(requestedStorage === 'linked' ? { path: filePath } : {})
+          }
+        });
+      }
+    } else {
+      for (let i = 0; i < pages.length; i++) {
+        renderProgress.update((i + 1) / pages.length, t('Rendering page {page} ({n} of {total})…', { page: pages[i], n: i + 1, total: pages.length }));
+        rendered.push(await doc.render(pages[i], opts.quality ?? app.settings.importQuality ?? 2, undefined, undefined, { vector: !!original }));
+      }
     }
     await doc.destroy();
     doc = null;
 
-    let pdfId = null;
-    if (original && rendered.some((p) => p.vector)) pdfId = await keepPdf(original);
+    if (!useLeanLazy && original && rendered.some((p) => p.vector)) pdfId = await keepPdf(original);
     original = null;
-    if (pdfId) for (const p of rendered) if (p.vector) p.pdf = { id: pdfId, page: p.page };
+    if (!useLeanLazy && pdfId) for (const p of rendered) if (p.vector) p.pdf = { id: pdfId, page: p.page, mode: 'attached' };
+    if (pdfOutline && pdfOutline.length && app.store?.doc) {
+      app.store.doc.pdfOutline = pdfOutline;
+    }
 
     const { objs, pages: padPages, focus } = layoutPages(app, rendered, {
       name, layout, multiPage: total > 1,

@@ -527,7 +527,6 @@
   "none selected": "ninguna seleccionada",
   "Import {n} page": "Importar {n} página",
   "Import {n} pages": "Importar {n} páginas",
-  "{dpi} dpi · about {mb} MB on the board": "{dpi} ppp · unos {mb} MB en la pizarra",
   "Solid": "Sólido",
   "Rainbow": "Arcoíris",
   "Galaxy": "Galaxia",
@@ -2566,5 +2565,15 @@
   "Too short to keep. Press Done after you have spoken.": "Demasiado corta para guardarla. Pulsa Listo después de hablar.",
   "Could not keep the recording": "No se pudo guardar la grabación",
   "A <b>tap</b> plays the note and another pauses it, with any tool. While it plays, a tap on its bars jumps there. Drag it next to the step it explains.": "Un <b>toque</b> reproduce la nota y otro la pausa, con cualquier herramienta. Mientras suena, un toque en sus barras salta a ese punto. Arrástrala junto al paso que explica.",
-  "This note could not be played on this device": "Esta nota no se puede reproducir en este dispositivo"
+  "This note could not be played on this device": "Esta nota no se puede reproducir en este dispositivo",
+  "Lean PDF": "PDF ligero",
+  "Linked PDF": "PDF enlazado",
+  "Baked Images": "Imágenes renderizadas",
+  "{dpi} dpi · about {size} on the board": "{dpi} dpi · aprox. {size} en la pizarra",
+  "{mode} · about {size} on the board": "{mode} · aprox. {size} en la pizarra",
+  "Indexing PDF text…": "Indexando texto del PDF…",
+  "No PDF text matches": "Sin coincidencias en el texto del PDF",
+  "Find in PDF text (Alt+F)…": "Buscar en texto PDF (Alt+F)…",
+  "Previous match": "Coincidencia anterior",
+  "Next match": "Siguiente coincidencia"
 }

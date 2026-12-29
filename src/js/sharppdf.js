@@ -23,10 +23,13 @@ import { setSharpPainter } from './core/render.js';
 
 const ASSET = /^[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
 
-/** A page's note of the PDF it came from, if it is one this can use. */
+/** A page's note of the PDF it came from, if it is one this can use (attached asset or linked external file). */
 export function validRef(r) {
-  return !!r && typeof r === 'object' && typeof r.id === 'string' && ASSET.test(r.id)
-    && Number.isInteger(r.page) && r.page >= 1 && r.page <= 100000;
+  if (!r || typeof r !== 'object') return false;
+  if (!Number.isInteger(r.page) || r.page < 1 || r.page > 100000) return false;
+  if (typeof r.id === 'string' && ASSET.test(r.id)) return true;
+  if (r.mode === 'linked' && typeof r.path === 'string' && r.path.length > 0 && typeof r.id === 'string' && r.id.length > 0) return true;
+  return false;
 }
 
 const KEEP_LIMIT = 30 * 1024 * 1024;     // bytes: a bigger PDF is not kept (its pages stay pictures) - phones pass it whole
@@ -153,15 +156,17 @@ function targetScale(D, lw, lh) {
  */
 function paint(ctx, o, img, onload) {
   if (!isOn() || !validRef(o.pdf) || broken.has(o.pdf.id)) return;
-  if (!(o.w > 0 && o.h > 0) || !img || !img.naturalWidth) return;
+  if (!(o.w > 0 && o.h > 0)) return;
+  const isLazy = !!o.pdf.lazy || !img || !img.naturalWidth;
+  if (!isLazy && (!img || !img.naturalWidth)) return;
   const key = keyOf(o);
   if (badPages.has(o.pdf.id + '|' + o.pdf.page)) return;
   const m = ctx.getTransform();
   const D = Math.hypot(m.a, m.b);                       // device pixels to one board unit
-  const photo = img.naturalWidth / o.w;                 // what the picture holds, per board unit
+  const photo = isLazy ? 0 : (img.naturalWidth / o.w);  // what the picture holds, per board unit
   let t = tiles.get(key);
   if (t && (t.w !== o.w || t.h !== o.h)) { dropTile(key); t = null; }   // resized: the drawing no longer fits
-  if (!(D > photo * 1.15)) return;                     // the picture is sharp enough as it is
+  if (!isLazy && !(D > photo * 1.15)) return;           // the picture is sharp enough as it is
 
   // the part of the page on this canvas, in the page's own units (any rotation is in the transform)
   let inv;
@@ -203,7 +208,7 @@ function paint(ctx, o, img, onload) {
   const mx = (vx1 - vx0) * 0.15, my = (vy1 - vy0) * 0.15;
   const lx = Math.max(0, vx0 - mx), ly = Math.max(0, vy0 - my);
   const lw = Math.min(o.w, vx1 + mx) - lx, lh = Math.min(o.h, vy1 + my) - ly;
-  ask(key, { o: { id: o.id, w: o.w, h: o.h, pdf: { id: o.pdf.id, page: o.pdf.page } }, lx, ly, lw, lh, scale: targetScale(D, lw, lh) }, onload);
+  ask(key, { o: { id: o.id, w: o.w, h: o.h, pdf: { ...o.pdf } }, lx, ly, lw, lh, scale: targetScale(D, lw, lh) }, onload);
 }
 
 function ask(key, req, onload) {
@@ -246,7 +251,7 @@ async function run() {
 
 async function draw(req, job) {
   const { o } = req;
-  const doc = await openDoc(o.pdf.id);
+  const doc = await openDoc(o.pdf.id, o.pdf);
   if (!doc) return null;
   let page;
   try { page = await doc.getPage(o.pdf.page); } catch { badPages.add(o.pdf.id + '|' + o.pdf.page); sharpStats.failed++; return null; }
@@ -318,16 +323,23 @@ function dataUrlBytes(url) {
   return out;
 }
 
-async function openDoc(id) {
+async function openDoc(id, ref = null) {
   if (broken.has(id)) return null;
   let d = docs.get(id);
   if (!d) {
     d = {
       used: 0,
       promise: (async () => {
+        let bytes = null;
         let url = held.get(id) || null;
-        if (!url) { try { url = await getAsset(id); } catch { url = null; } }
-        const bytes = typeof url === 'string' ? dataUrlBytes(url) : null;
+        if (!url && ASSET.test(id)) { try { url = await getAsset(id); } catch { url = null; } }
+        if (typeof url === 'string') bytes = dataUrlBytes(url);
+        if ((!bytes || !bytes.length) && ref?.mode === 'linked' && ref?.path && typeof window !== 'undefined' && window.board?.readFile) {
+          try {
+            const raw = await window.board.readFile(ref.path);
+            bytes = raw ? new Uint8Array(raw) : null;
+          } catch { bytes = null; }
+        }
         if (!bytes || !bytes.length) throw new Error('no PDF');
         return (await pdfjs())(bytes);
       })()
@@ -347,6 +359,45 @@ async function openDoc(id) {
     sharpStats.failed++;
     return null;
   }
+}
+
+/**
+ * Lazily extract searchable text content across all PDF page objects on a board (used by Alt+F PdfFindBar).
+ */
+export async function getPdfTextForBoard(doc) {
+  if (!doc || !Array.isArray(doc.objects)) return [];
+  const pdfPages = doc.objects
+    .map((o, idx) => ({ o, idx }))
+    .filter(({ o }) => o && o.type === 'image' && validRef(o.pdf));
+  if (!pdfPages.length) return [];
+  const results = [];
+  for (let i = 0; i < pdfPages.length; i++) {
+    const { o } = pdfPages[i];
+    const pdfDoc = await openDoc(o.pdf.id, o.pdf);
+    if (!pdfDoc) continue;
+    try {
+      const page = await pdfDoc.getPage(o.pdf.page);
+      const vp = page.getViewport({ scale: 1 });
+      const tc = await page.getTextContent();
+      page.cleanup();
+      const parts = [];
+      const items = [];
+      for (const it of tc.items || []) {
+        const str = typeof it.str === 'string' ? it.str : '';
+        if (!str) continue;
+        parts.push(str);
+        const tx = it.transform || [1, 0, 0, 1, 0, 0];
+        const x = (tx[4] || 0) / (vp.width || 1);
+        const fontH = Math.hypot(tx[2] || 0, tx[3] || 0) || Math.abs(it.height || 10);
+        const y = 1 - ((tx[5] || 0) + fontH) / (vp.height || 1);
+        const w = (Number(it.width) || 0) / (vp.width || 1);
+        const h = fontH / (vp.height || 1);
+        items.push({ str, rect: { x: Math.max(0, x), y: Math.max(0, y), w: Math.max(0, w), h: Math.max(0, h) } });
+      }
+      results.push({ pageNo: o.pdf.page, pageIndex: i, objId: o.id, text: parts.join(' '), items });
+    } catch { /* skip unreadable page */ }
+  }
+  return results;
 }
 
 /** A different board is on screen: drop the drawings and the open PDFs of the last one. */

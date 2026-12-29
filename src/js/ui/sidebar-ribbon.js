@@ -22,6 +22,13 @@ import { FORMULA_CATALOG, insertFormulaCard } from '../core/formula-graph.js';
 import { DICTIONARY_DATABASE } from './dictionary-popover.js';
 import { LADDER_PRESETS } from '../core/diagram-builder.js';
 
+export const RIBBON_PRESETS = Object.freeze({
+  minimal: Object.freeze(['circuits', 'math', 'stem', 'esl', 'diagrams']),
+  study: Object.freeze(['circuits', 'stem', 'esl', 'diagrams']),
+  stem: Object.freeze(['esl']),
+  all: Object.freeze([])
+});
+
 export class SidebarRibbon {
   constructor(app) {
     this.app = app;
@@ -116,6 +123,28 @@ export class SidebarRibbon {
       const isHidden = Array.isArray(this.hiddenCategories) && this.hiddenCategories.includes(id);
       btn.style.display = isHidden ? 'none' : 'flex';
     }
+  }
+
+  /**
+   * Apply a named ribbon preset ('minimal' | 'study' | 'stem' | 'all') to filter
+   * tool density without removing keyboard shortcuts.
+   */
+  applyPreset(presetId = 'study') {
+    const key = Object.prototype.hasOwnProperty.call(RIBBON_PRESETS, presetId) ? presetId : 'study';
+    this.preset = key;
+    this.hiddenCategories = [...RIBBON_PRESETS[key]];
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem('gazboard_ribbon_preset', key);
+        localStorage.setItem('gazboard_ribbon_hidden_cats', JSON.stringify(this.hiddenCategories));
+      } catch { /* ignore storage quota errors */ }
+    }
+    if (this.app?.settings) {
+      this.app.settings.ribbonPreset = key;
+      this.app.saveSettings?.();
+    }
+    this.syncCategoryVisibility();
+    return key;
   }
 
   build() {

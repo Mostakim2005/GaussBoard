@@ -31,7 +31,7 @@ test('libraries.json manifest includes required libraries and versions', () => {
   assert.equal(katex.bundledInApp, true);
 
   const mermaid = manifest.libraries.find(l => l.id === 'mermaid');
-  assert.equal(mermaid.version, '10.9.1');
+  assert.equal(mermaid.version, '11.17.2');
   assert.equal(mermaid.category, 'Diagrams & Mind Maps');
 
   const chartjs = manifest.libraries.find(l => l.id === 'chartjs');

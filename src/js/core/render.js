@@ -8,6 +8,7 @@ import { objectRuns, layoutRich, fitRichSize, drawRichLines, needsRich, watchChi
 import { mathEntry, hasMaths } from './maths.js';
 import { drawArrowhead, drawConnector } from './connectors.js';
 import { drawSpline } from './splines.js';
+import { drawPdfMarkup } from './deep-pdf.js';
 import { drawSketchyShapeCanvas } from './sketchy.js';
 import { lookupBoard, refLabel, refMissing, currentBoardId, currentBoardName } from './boardrefs.js';
 import { isMarkdown, buildMarkdownSvgDataUri } from './markdown.js';
@@ -1362,6 +1363,14 @@ export function drawImage(ctx, o, onload) {
       if (sharpPainter && o.pdf && sharpCanvases.has(ctx.canvas)) { try { sharpPainter(ctx, o, img, onload); } catch { /* keep raster fallback */ } }
     }
     ctx.restore();
+  } else if (o.pdf && o.pdf.lazy) {
+    ctx.save();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(o.x, o.y, o.w, o.h);
+    if (sharpPainter && sharpCanvases.has(ctx.canvas)) {
+      try { sharpPainter(ctx, o, null, onload); } catch { /* white paper fallback while loading */ }
+    }
+    ctx.restore();
   } else if (o.missing) {
     ctx.fillStyle = '#faf9f8';
     ctx.fillRect(o.x, o.y, o.w, o.h);
@@ -1702,6 +1711,13 @@ export function drawObject(ctx, o, onload, editing = null) {
       case 'spline': drawSpline(ctx, o, (c) => inkPaint(c)); break;
       case 'boardlink': drawBoardLink(ctx, o, onload); break;
       case 'audio': drawAudioCard(ctx, o); break;
+      case 'pdf-markup': {
+        const pageObj = (typeof window !== 'undefined' && window.app?.store?.get)
+          ? window.app.store.get(o.pageObjId)
+          : null;
+        if (pageObj) drawPdfMarkup(ctx, o, pageObj);
+        break;
+      }
       case 'diagram': drawDiagram(ctx, o, onload); break;
       case 'video': drawVideoCard(ctx, o, onload); break;
       case 'voice': drawVoice(ctx, o); break;

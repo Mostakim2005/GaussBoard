@@ -3,6 +3,7 @@
 import { h } from './popover.js';
 import { icon } from './icons.js';
 import { t } from '../i18n.js';
+import { estimateImportBytes } from '../core/deep-pdf.js';
 
 /** Turn "1-3, 7, 9-" into [1,2,3,7,9,10,...] clamped to `count`. */
 export function parseRange(text, count) {
@@ -198,9 +199,32 @@ export function choosePages(app, doc) {
     );
     card.appendChild(colsRow);
 
-    /* ---------------- quality ---------------- */
+    /* ---------------- storage mode & quality ---------------- */
+    let storageMode = doc.rawPdfBytes ? 'attached' : 'baked';
+    const storageOptions = [
+      ['attached', t('Lean PDF')],
+      ...(doc.canLink ? [['linked', t('Linked PDF')]] : []),
+      ['baked', t('Baked Images')]
+    ];
+    const storageRow = h('div', { class: 'pick-controls', style: 'margin-top:10px' },
+      h('span', { style: 'font-size:13px;color:var(--text-2)' }, t('Storage')),
+      ...storageOptions.map(([id, label]) => {
+        const b = h('button', { class: 'btn' + (storageMode === id ? ' primary' : '') }, label);
+        b.dataset.storage = id;
+        b.addEventListener('click', () => {
+          storageMode = id;
+          for (const el of storageRow.querySelectorAll('[data-storage]'))
+            el.classList.toggle('primary', el.dataset.storage === id);
+          qualityRow.style.display = storageMode === 'baked' ? 'flex' : 'none';
+          syncFromModel();
+        });
+        return b;
+      })
+    );
+    card.appendChild(storageRow);
+
     const sizeHint = h('span', { class: 'pick-count' });
-    const qualityRow = h('div', { class: 'pick-controls', style: 'margin-top:10px' },
+    const qualityRow = h('div', { class: 'pick-controls', style: 'margin-top:10px;display:' + (storageMode === 'baked' ? 'flex' : 'none') + ';' },
       h('span', { style: 'font-size:13px;color:var(--text-2)' }, t('Quality')),
       ...QUALITY.map((q) => {
         const b = h('button', { class: 'btn' + (quality === q.id ? ' primary' : ''), title: t('{dpi} dpi — {note}', { dpi: q.dpi, note: q.note }) },
@@ -215,10 +239,10 @@ export function choosePages(app, doc) {
           syncFromModel();
         });
         return b;
-      }),
-      sizeHint
+      })
     );
     card.appendChild(qualityRow);
+    card.appendChild(h('div', { class: 'pick-controls', style: 'margin-top:6px' }, sizeHint));
 
     /* ---------------- actions ---------------- */
     const importBtn = h('button', { class: 'btn primary', onclick: () => confirm() }, t('Import'));
@@ -229,7 +253,7 @@ export function choosePages(app, doc) {
     function confirm() {
       const pages = [...chosen].sort((a, b) => a - b);
       if (!pages.length) return;
-      const result = { pages, layout, quality, importMode, fitMode };
+      const result = { pages, layout, quality, importMode, fitMode, storageMode };
       if (layout === 'grid' && Number.isInteger(columns) && columns >= 1) result.columns = columns;
       done(result);
     }
@@ -244,10 +268,13 @@ export function choosePages(app, doc) {
         : t('none selected');
       importBtn.toggleAttribute('disabled', pages.length === 0);
       importBtn.textContent = pages.length ? (pages.length === 1 ? t('Import {n} page', { n: pages.length }) : t('Import {n} pages', { n: pages.length })) : t('Import');
+      const est = estimateImportBytes(pages.length, quality, storageMode, doc.rawPdfBytes || 0);
       const q = QUALITY.find((x) => x.id === quality) || QUALITY[2];
-      // rough: an A4 page as PNG or compact JPEG, times the page count
-      const mb = pages.length * (q.id <= 0.75 ? 0.04 : q.id <= 1.0 ? 0.07 : (q.dpi / 144) ** 2 * 0.9);
-      sizeHint.textContent = pages.length ? t('{dpi} dpi · about {mb} MB on the board', { dpi: q.dpi, mb: mb < 1 ? '<1' : Math.round(mb) }) : '';
+      sizeHint.textContent = pages.length
+        ? (storageMode === 'baked'
+          ? t('{dpi} dpi · about {size} on the board', { dpi: q.dpi, size: est.label })
+          : t('{mode} · about {size} on the board', { mode: storageMode === 'linked' ? t('Linked PDF') : t('Lean PDF'), size: est.label }))
+        : '';
       for (const [n, { tile }] of tiles) tile.classList.toggle('on', chosen.has(n));
     }
     rangeInput.addEventListener('input', () => {

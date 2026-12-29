@@ -52,24 +52,29 @@ flowchart LR
 * **Canonical media root:** Downloaded Gemini Notebook study artifacts (Slides, Mind Maps, Audio/Video Overviews) live canonically under `E:\Books\_notebooklm\<cluster-slug>\`.
 * **Zero-duplication GaussBoard link rule:** Cluster boards (`gaussboard://`) bind to `cluster_slug` and reference external visual exports (`notebooklm_media_refs` — slides, mind maps, AV overviews) via `xref_id` without copying binary assets into `.gaussboard` archives or synced Obsidian vault folders.
 
-### Frozen Overlapping Modules (Do Not Expand)
-To avoid duplicating specialized sibling apps in the ecosystem, keep these existing modules stable/bugfix-only rather than adding new features:
+### Frozen Overlapping Modules (Do Not Expand — Aligned with `@pc-manager/initiatives/study-ecosystem-boundaries.md`)
+To avoid duplicating specialized sibling apps in the Study ecosystem, keep these existing modules stable/bugfix-only rather than adding new features:
 
 | Frozen Module | Canonical Ecosystem Owner | Policy |
 | :--- | :--- | :--- |
 | `src/js/core/kanban.js :: KanbanManager` | Obsidian / Life OS | Bugfix-only; do not add boards, sprint analytics, or task sync here. |
 | `src/js/core/dataview.js :: DataviewEngine` | Obsidian / Life OS | Bugfix-only; rich vault queries live in Obsidian Dataview/Bases. |
+| `src/js/ui/graph-view.js` | Obsidian (`ExcaliBrain` / `Juggl`) | Bugfix-only; Obsidian owns the canonical Personal Knowledge Graph. |
 | `src/js/ui/academic-dictionary.js :: ACADEMIC_LEXICON` | ESL Reference | Bugfix-only; comprehensive dictionary/etymology lookups belong in ESL Reference. |
 | `src/js/core/technical-linter.js :: REDUNDANT_PHRASES` | Grammar Manager | Bugfix-only; full prose linting and grammar rules belong in Grammar Manager. |
+| `src/js/core/fsrs.js` *(beyond Anki-parity sync)* | Anki Desktop (`:8765`/`:8766`) + Obsidian `Practice Engine` | Keep Study Tape/Covers for spatial visual recall; do **not** add FSRS-7 review-log persistence or an optimizer inside GaussBoard. |
+| `src/js/core/chemistry.js`, `src/js/ui/molecule-viewer.js`, `src/js/ui/phet-runner.js` | `EE STEM Lab` (`:8795` / `ee-lab mcp`) | Bugfix-only; deep device physics, 3D animations, and STEM simulations belong in `EE STEM Lab`. |
 
 ## 3. Pending & Paused Implementation Queue
 
-### Queue 1 — Lean Linked Or Attached Single PDF Lazy Render *(Pending)*
-* **Goal:** Replace upfront multi-page bitmap pre-rendering (~25–80 MB bloat) with a single attached `.pdf` binary or SHA-256-verified external link plus lazy `pdf.js` viewport LRU rendering in `src/js/importers/pdf.js :: openPdf`, `:: pdfToPages`, `:: renderPageTo` and `src/js/insert.js :: insertDocument`.
-* **Invariant:** Keep locked `doc.pages` slots and page geometry identical so existing ink/erasers stay aligned.
+### Queue 1 — Lean Linked Or Attached Single PDF Lazy Render *(Core Landed)*
+* **Status:** Core landed in `src/js/importers/pdf.js :: openPdf`, `src/js/sharppdf.js :: validRef`, `src/js/insert.js :: insertDocument`, `src/js/ui/pagepicker.js :: choosePages`, and `src/js/core/deep-pdf.js :: estimateImportBytes` (supports `Lean PDF` attached, `Linked PDF` external, and `Baked Images` modes + PDF TOC outline extraction + archive size preview). Remaining polish: linked-PDF relocated-file picker prompt.
 
-### Queue 2 — Deep PDF Text Select, Highlight, Search (`Alt+F`) & Links *(Pending)*
-* **Goal:** Enable text selection/copy, persistent vector highlight/underline/strikeout markups anchored to document pages, safe external links (`src/js/platform/security.cjs :: safeExternalUrl`), and a document Find Bar on `Alt+F` (distinct from board `Ctrl+F`) using already-vendored `pdfjs-dist`.
+### Queue 2 — Deep PDF Text Select, Highlight, Search (`Alt+F`) & Links *(Core Landed)*
+* **Status:** Core landed in `src/js/core/deep-pdf.js` (`createPdfMarkup`, `drawPdfMarkup`, `searchPdfPages`, `resolvePdfLink`, `shouldAutoAppendPage`), `src/js/ui/pdf-find-bar.js :: PdfFindBar` (`Alt+F`), and `src/js/core/render.js` (`pdf-markup` rendering). Remaining polish: interactive DOM text-selection overlay spans on zoomed pages.
+
+### Ribbon Presets & Pentagram Capture Lasso *(Core Landed)*
+* **Status:** `RIBBON_PRESETS` (`minimal`, `study`, `stem`, `all`) and `SidebarRibbon :: applyPreset` landed in `src/js/ui/sidebar-ribbon.js`; `src/js/core/pentagram-capture.js` (`buildObsidianCaptureSnippet`, `buildAnkiCaptureCard`, `buildDeepTutorCapturePayload`) landed with unit tests; `VideoPlayerDialog :: quickAddTimestampBookmark` landed in `src/js/ui/video-dialog.js`.
 
 ### Queue 3 — LiquidText Active Reading And Pinch Workspace *(Pending)*
 * **Goal:** Add a collapsible summary strip inside Split Workspace (`src/js/ui/split-workspace.js`), text-selection Pin-and-Tear excerpts, margin gutter expansion, and a multi-excerpt synthesis workspace using Split Workspace fold toggles (never overriding global two-finger pinch zoom).
