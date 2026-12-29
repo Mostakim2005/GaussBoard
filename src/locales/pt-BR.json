@@ -2575,5 +2575,18 @@
   "No PDF text matches": "Nenhuma correspondência no texto do PDF",
   "Find in PDF text (Alt+F)…": "Localizar no texto do PDF (Alt+F)…",
   "Previous match": "Correspondência anterior",
-  "Next match": "Próxima correspondência"
+  "Next match": "Próxima correspondência",
+  "Send to Obsidian": "Enviar para o Obsidian",
+  "Captured to Obsidian": "Capturado para o Obsidian",
+  "Obsidian sync failed": "Falha na sincronização com o Obsidian",
+  "Copied Obsidian snippet": "Trecho do Obsidian copiado",
+  "Send to Anki": "Enviar para o Anki",
+  "Anki capture card copied": "Cartão do Anki copiado",
+  "Ask DeepTutor": "Perguntar ao DeepTutor",
+  "Sent to DeepTutor": "Enviado para o DeepTutor",
+  "Highlight": "Destacar",
+  "Underline": "Sublinhar",
+  "Strikeout": "Tachado",
+  "Copied": "Copiado",
+  "EE / STEM": "EE / STEM"
 }

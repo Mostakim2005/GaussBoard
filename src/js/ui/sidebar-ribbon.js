@@ -1529,6 +1529,26 @@ export class SidebarRibbon {
     // Spine Categories Visibility Customizer
     const customSection = h('div', { class: 'deck-section' });
     customSection.appendChild(h('h5', { class: 'deck-section-title' }, t('Category Spine Visibility')));
+    const presetRow = h('div', { style: 'display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px;' },
+      ...[
+        ['minimal', t('Minimal')],
+        ['study', t('Study')],
+        ['stem', t('EE / STEM')],
+        ['all', t('All')]
+      ].map(([id, label]) => {
+        const b = h('button', {
+          type: 'button',
+          class: 'btn' + (this.preset === id ? ' primary' : ''),
+          style: 'padding:4px 9px;font-size:11.5px;',
+          onclick: () => {
+            this.applyPreset(id);
+            this.renderDeckContent();
+          }
+        }, label);
+        return b;
+      })
+    );
+    customSection.appendChild(presetRow);
     customSection.appendChild(h('p', { style: 'font-size:12px;opacity:0.75;margin:0 0 8px;' }, t('Choose which category icons appear on the vertical rail:')));
 
     const catList = [

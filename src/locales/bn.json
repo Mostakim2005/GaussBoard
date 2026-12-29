@@ -2575,5 +2575,18 @@
   "No PDF text matches": "PDF টেক্সটে কোনো মিল পাওয়া যায়নি",
   "Find in PDF text (Alt+F)…": "PDF টেক্সটে খুঁজুন (Alt+F)…",
   "Previous match": "আগের মিল",
-  "Next match": "পরের মিল"
+  "Next match": "পরের মিল",
+  "Send to Obsidian": "Obsidian-এ পাঠান",
+  "Captured to Obsidian": "Obsidian-এ সংরক্ষিত হয়েছে",
+  "Obsidian sync failed": "Obsidian সিঙ্ক ব্যর্থ হয়েছে",
+  "Copied Obsidian snippet": "Obsidian স্নিপেট কপি করা হয়েছে",
+  "Send to Anki": "Anki-তে পাঠান",
+  "Anki capture card copied": "Anki কার্ড কপি করা হয়েছে",
+  "Ask DeepTutor": "DeepTutor-কে জিজ্ঞাসা করুন",
+  "Sent to DeepTutor": "DeepTutor-এ পাঠানো হয়েছে",
+  "Highlight": "হাইলাইট",
+  "Underline": "আন্ডারলাইন",
+  "Strikeout": "কাটা দাগ",
+  "Copied": "কপি করা হয়েছে",
+  "EE / STEM": "EE / STEM"
 }

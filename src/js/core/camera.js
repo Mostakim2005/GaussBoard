@@ -8,6 +8,9 @@ export class Camera {
   toScreen(wx, wy) { return { x: wx * this.z + this.x, y: wy * this.z + this.y }; }
   toWorld(sx, sy) { return { x: (sx - this.x) / this.z, y: (sy - this.y) / this.z }; }
 
+  /** Apply the camera world-to-screen transform onto a 2D canvas context. */
+  apply(ctx) { ctx.translate(this.x, this.y); ctx.scale(this.z, this.z); }
+
   panBy(dx, dy) { this.x += dx; this.y += dy; }
 
   zoomAt(sx, sy, factor) {

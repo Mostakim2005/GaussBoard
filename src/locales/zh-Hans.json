@@ -2575,5 +2575,18 @@
   "No PDF text matches": "未找到匹配的 PDF 文本",
   "Find in PDF text (Alt+F)…": "在 PDF 文本中查找 (Alt+F)…",
   "Previous match": "上一个匹配项",
-  "Next match": "下一个匹配项"
+  "Next match": "下一个匹配项",
+  "Send to Obsidian": "发送到 Obsidian",
+  "Captured to Obsidian": "已保存到 Obsidian",
+  "Obsidian sync failed": "Obsidian 同步失败",
+  "Copied Obsidian snippet": "已复制 Obsidian 片段",
+  "Send to Anki": "发送到 Anki",
+  "Anki capture card copied": "已复制 Anki 卡片",
+  "Ask DeepTutor": "询问 DeepTutor",
+  "Sent to DeepTutor": "已发送到 DeepTutor",
+  "Highlight": "高亮",
+  "Underline": "下划线",
+  "Strikeout": "删除线",
+  "Copied": "已复制",
+  "EE / STEM": "电气 / STEM"
 }

@@ -2575,5 +2575,18 @@
   "No PDF text matches": "لا توجد نتائج في نص PDF",
   "Find in PDF text (Alt+F)…": "بحث في نص PDF (Alt+F)…",
   "Previous match": "النتيجة السابقة",
-  "Next match": "النتيجة التالية"
+  "Next match": "النتيجة التالية",
+  "Send to Obsidian": "إرسال إلى Obsidian",
+  "Captured to Obsidian": "تم الحفظ في Obsidian",
+  "Obsidian sync failed": "فشلت المزامنة مع Obsidian",
+  "Copied Obsidian snippet": "تم نسخ مقتطف Obsidian",
+  "Send to Anki": "إرسال إلى Anki",
+  "Anki capture card copied": "تم نسخ بطاقة Anki",
+  "Ask DeepTutor": "اسأل DeepTutor",
+  "Sent to DeepTutor": "تم الإرسال إلى DeepTutor",
+  "Highlight": "تمييز",
+  "Underline": "تسطير",
+  "Strikeout": "يتوسطه خط",
+  "Copied": "تم النسخ",
+  "EE / STEM": "الهندسة الكهربائية / STEM"
 }

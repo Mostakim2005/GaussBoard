@@ -133,6 +133,7 @@ const PRECACHE_ASSETS = [
   './js/ui/panels.js',
   './js/ui/pdf-find-bar.js',
   './js/ui/pdf-sidebar.js',
+  './js/ui/pdf-text-layer.js',
   './js/ui/pdfdialog.js',
   './js/ui/periodic-table.js',
   './js/ui/phet-runner.js',

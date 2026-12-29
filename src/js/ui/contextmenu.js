@@ -4,6 +4,7 @@ import { inkReaderAvailable, readableInk } from '../handwriting.js';
 import { h, openPopover, closePopover } from './popover.js';
 import { icon } from './icons.js';
 import { t } from '../i18n.js';
+import { buildObsidianCaptureSnippet, buildAnkiCaptureCard, buildDeepTutorCapturePayload } from '../core/pentagram-capture.js';
 import { PEN_COLORS, NOTE_COLORS, TEXT_COLORS, SHAPE_STROKES, SHAPE_FILLS } from './palettes.js';
 import { inkPaint } from '../core/render.js';
 import { boundsOf } from '../core/store.js';
@@ -117,6 +118,31 @@ export function showContextMenu(app, e, fromSelectionBar = false) {
     const locked = [...app.surface.selection].every((id) => app.store.get(id)?.locked);
     menu.appendChild(item(locked ? t('Unlock') : t('Lock'), locked ? 'unlock' : 'lock', () => app.command('edit.lock')));
     menu.appendChild(item(t('Export selection as PNG…'), 'image', () => app.command('export.pngSelection')));
+    menu.appendChild(item(t('Send to Obsidian'), 'doc', async () => {
+      const snip = buildObsidianCaptureSnippet(app, [...app.surface.selection]);
+      if (!snip) return;
+      if (typeof window.board?.syncToObsidian === 'function') {
+        const res = await window.board.syncToObsidian({ filename: `${snip.boardId}-capture-${Date.now()}.md`, content: snip.markdown, subfolder: 'Whiteboards' });
+        app.toast?.(res?.ok ? t('Captured to Obsidian') : (res?.error || t('Obsidian sync failed')));
+      } else {
+        navigator.clipboard?.writeText?.(snip.markdown).catch(() => {});
+        app.toast?.(t('Copied Obsidian snippet'));
+      }
+    }));
+    menu.appendChild(item(t('Send to Anki'), 'star', async () => {
+      const card = buildAnkiCaptureCard(app, [...app.surface.selection]);
+      if (!card) return;
+      navigator.clipboard?.writeText?.(`${card.front}\t${card.back}\t${card.tags.join(' ')}`).catch(() => {});
+      app.toast?.(t('Anki capture card copied'));
+    }));
+    menu.appendChild(item(t('Ask DeepTutor'), 'sparkle', async () => {
+      const payload = buildDeepTutorCapturePayload(app, [...app.surface.selection]);
+      if (typeof window.board?.sendToDeepTutor === 'function') {
+        const res = await window.board.sendToDeepTutor(payload);
+        if (res?.webUrl && typeof window.board?.openExternal === 'function') window.board.openExternal(res.webUrl);
+        app.toast?.(t('Sent to DeepTutor'));
+      }
+    }));
     menu.appendChild(h('div', { class: 'menu-sep' }));
     menu.appendChild(item(t('Delete'), 'trash', () => app.command('edit.delete'), { key: 'Del', danger: true }));
   } else {
