@@ -797,8 +797,15 @@ test('Phase 4 M13-02 & M14-01: canonical xref_id sidecar, RAG/DeepTutor loopback
           segments: [{ start: 0, end: 2000, text: 'Ampere-Maxwell law' }],
           cue_count: 1
         }));
+      } else if (req.url === '/api/v1/context') {
+        res.end(JSON.stringify({
+          ok: true,
+          context_id: 'ctx_test_1',
+          session_url: 'http://127.0.0.1:3782/?context_id=ctx_test_1&source=gaussboard',
+          web_url: 'http://127.0.0.1:3782/?context_id=ctx_test_1&source=gaussboard'
+        }));
       } else {
-        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.statusCode = 404;
         res.end(JSON.stringify({ error: 'Not Found' }));
       }
     });
@@ -882,16 +889,26 @@ test('Phase 4 M13-02 & M14-01: canonical xref_id sidecar, RAG/DeepTutor loopback
     assert.equal(trLegacy.ok, true);
     assert.equal(requests.filter((r) => r.url === '/v1/transcribe')[1].body.file_path, 'E:\\Audio\\legacy.wav');
 
-    const beforeDt = requests.length;
     const dt = await sendBoardContextToDeepTutor(mockApp, { boardApi: mockBoardApi, mode: 'quiz' });
     assert.equal(dt.ok, true);
-    assert.equal(dt.mode, 'web-deeplink');
-    assert.equal(requests.length, beforeDt, 'Must not fire guaranteed-404 POST /api/v1/context');
-    assert.match(dt.sessionUrl, /^http:\/\/127\.0\.0\.1:3782\/\?/);
-    assert.match(dt.sessionUrl, /source=gaussboard/);
-    assert.match(dt.sessionUrl, /mode=quiz/);
-    assert.match(dt.sessionUrl, /board=b_pentagram_4/);
-    assert.match(dt.sessionUrl, /xref=xref_gb_b_pentagram_4/);
+    assert.equal(dt.mode, 'api-context');
+    assert.match(dt.sessionUrl, /context_id=ctx_test_1/);
+
+    const dtFallback = await ragBridge.sendToDeepTutor({
+      mode: 'quiz',
+      boardId: 'b_pentagram_4',
+      xrefId: 'xref_gb_b_pentagram_4',
+      apiUrl: 'http://127.0.0.1:1',
+      webUrl: 'http://127.0.0.1:3782',
+      timeoutMs: 300
+    });
+    assert.equal(dtFallback.ok, true);
+    assert.equal(dtFallback.mode, 'web-deeplink');
+    assert.match(dtFallback.sessionUrl, /^http:\/\/127\.0\.0\.1:3782\/\?/);
+    assert.match(dtFallback.sessionUrl, /source=gaussboard/);
+    assert.match(dtFallback.sessionUrl, /mode=quiz/);
+    assert.match(dtFallback.sessionUrl, /board=b_pentagram_4/);
+    assert.match(dtFallback.sessionUrl, /xref=xref_gb_b_pentagram_4/);
 
     assert.equal(requests.every((r) => r.origin === undefined), true, 'Must never send Origin header to loopback servers');
     assert.equal(requests[0].auth, 'Bearer rag-secret-1');

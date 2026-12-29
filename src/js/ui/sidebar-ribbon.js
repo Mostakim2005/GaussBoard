@@ -72,9 +72,13 @@ export class SidebarRibbon {
     if (this.container) return;
     this.inkingAutoHide = typeof localStorage !== 'undefined' ? (localStorage.getItem('gazboard_ribbon_autohide') !== 'false') : true;
     try {
-      this.hiddenCategories = typeof localStorage !== 'undefined' ? JSON.parse(localStorage.getItem('gazboard_ribbon_hidden_cats') || '[]') : [];
+      const savedHidden = typeof localStorage !== 'undefined' ? localStorage.getItem('gazboard_ribbon_hidden_cats') : null;
+      const savedPreset = typeof localStorage !== 'undefined' ? localStorage.getItem('gazboard_ribbon_preset') : null;
+      this.preset = savedPreset || this.app.settings?.ribbonPreset || 'study';
+      this.hiddenCategories = savedHidden ? JSON.parse(savedHidden) : [...(RIBBON_PRESETS[this.preset] || RIBBON_PRESETS.study)];
     } catch {
-      this.hiddenCategories = [];
+      this.preset = 'study';
+      this.hiddenCategories = [...RIBBON_PRESETS.study];
     }
     this.build();
     this.syncState();
@@ -1330,9 +1334,37 @@ export class SidebarRibbon {
       }
     });
 
+    const quickJumpStrip = h('div', {
+      class: 'hexagon-quick-jump',
+      style: 'display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid var(--stroke);'
+    },
+      h('button', {
+        type: 'button',
+        class: 'btn',
+        style: 'flex:1;min-width:90px;padding:5px 8px;font-size:11.5px;',
+        title: t('Open Obsidian Zettelkasten vault'),
+        onclick: () => window.board?.openExternal?.('obsidian://open?vault=Zettelkasten')
+      }, '🗒️ ' + t('Obsidian')),
+      h('button', {
+        type: 'button',
+        class: 'btn',
+        style: 'flex:1;min-width:90px;padding:5px 8px;font-size:11.5px;',
+        title: t('Open EE STEM Lab (:8795)'),
+        onclick: () => window.board?.openExternal?.('http://127.0.0.1:8795')
+      }, '⚡ ' + t('EE STEM Lab')),
+      h('button', {
+        type: 'button',
+        class: 'btn',
+        style: 'flex:1;min-width:90px;padding:5px 8px;font-size:11.5px;',
+        title: t('Open DeepTutor (:3782)'),
+        onclick: () => window.board?.openExternal?.('http://127.0.0.1:3782')
+      }, '🎓 ' + t('DeepTutor'))
+    );
+
     ecoSection.appendChild(btnSyncEco);
     ecoSection.appendChild(btnSearchEco);
     ecoSection.appendChild(btnDeepTutor);
+    ecoSection.appendChild(quickJumpStrip);
     container.appendChild(ecoSection);
   }
 

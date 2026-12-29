@@ -2589,5 +2589,18 @@
   "Strikeout": "কাটা দাগ",
   "Copied": "কপি করা হয়েছে",
   "EE / STEM": "EE / STEM",
-  "Parallelogram": "সামান্তরিক"
+  "Parallelogram": "সামান্তরিক",
+  "Sent card to Anki": "Anki-তে কার্ড পাঠানো হয়েছে",
+  "Toggle selectable PDF text layer": "PDF টেক্সট নির্বাচন স্তর টগল করুন",
+  "Select Text": "টেক্সট নির্বাচন",
+  "PDF text selection closed": "PDF টেক্সট নির্বাচন বন্ধ হয়েছে",
+  "No PDF page on this board": "এই বোর্ডে কোনো PDF পৃষ্ঠা নেই",
+  "PDF text selection active": "PDF টেক্সট নির্বাচন সক্রিয়",
+  "Open Obsidian Zettelkasten vault": "Obsidian Zettelkasten ভল্ট খুলুন",
+  "Obsidian": "Obsidian",
+  "Open EE STEM Lab (:8795)": "EE STEM Lab (:8795) খুলুন",
+  "EE STEM Lab": "EE STEM Lab",
+  "Open DeepTutor (:3782)": "DeepTutor (:3782) খুলুন",
+  "DeepTutor": "DeepTutor",
+  "Scratch Notes": "খসড়া নোট"
 }

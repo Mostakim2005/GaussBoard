@@ -72,6 +72,8 @@ export const isInkTool = (t) => INK_TOOLS.has(t);
 const TAIL_GAP = 120;
 const TAIL_AGAIN = 200;
 const TAIL_NEAR = 80;
+/** What a stylus's side button can be asked to do ('menu' leaves it to the system, as a right-click). */
+export const PEN_BUTTON_JOBS = ['erase', 'lasso', 'laser', 'undo', 'lastPen', 'menu'];
 
 export class Interaction {
   constructor(app, opts = {}) {
@@ -284,6 +286,13 @@ export class Interaction {
     const tool = this.toolFor(e);
     if (!this.app.viewMode) return tool;
     return tool === 'laser' || tool === 'highlighter' || tool === 'pan' ? tool : 'pan';
+  }
+
+  /** What the button on the side of the stylus is for (Settings -> Inking). */
+  penButtonJob() {
+    const s = this.app.settings || {};
+    if (typeof s.penButton === 'string' && PEN_BUTTON_JOBS.includes(s.penButton)) return s.penButton;
+    return s.penButtonErases === false ? 'menu' : 'erase';
   }
 
   toolFor(e) {

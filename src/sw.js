@@ -83,6 +83,7 @@ const PRECACHE_ASSETS = [
   './js/core/pentagram-capture.js',
   './js/core/pentagram-sync.js',
   './js/core/maths.js',
+  './js/core/mytemplates.js',
   './js/core/pencilsound.js',
   './js/core/scientific-math.js',
   './js/core/technical-linter.js',

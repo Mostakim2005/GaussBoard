@@ -1123,6 +1123,63 @@ export class SplitWorkspace {
     return this.leftBoardId === id;
   }
 
+  /**
+   * Queue 4 QoL: create and open a companion scratch board in the left split pane
+   * when the user splits a single-board folder (never splits a board with itself).
+   */
+  async openOrCreateCompanionScratchBoard() {
+    const primaryName = this.app?.store?.doc?.name || t('Board');
+    const title = `${primaryName} — ${t('Scratch Notes')}`;
+    if (!this.enabled) await this.enable();
+    await this.createNewStudyBoard(title);
+    return this.leftBoardId || null;
+  }
+
+  /**
+   * Queue 3 (LiquidText-Lite): pin a text-selection excerpt from the left reference pane
+   * onto the primary right board with source metadata for elastic jump-back tethers.
+   */
+  pinTextExcerptToPrimary({ text, sourcePage = 1, sourceBox = null } = {}) {
+    const clean = String(text || '').trim();
+    if (!clean || !this.app?.store) return null;
+    const sf = this.app.surface;
+    const view = sf?.cam ? sf.cam.viewport(sf.width || 800, sf.height || 600) : { x: 0, y: 0, w: 800, h: 600 };
+    const card = {
+      id: `ex_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      type: 'note',
+      x: view.x + view.w * 0.5 - 160,
+      y: view.y + view.h * 0.5 - 70,
+      w: 320,
+      h: 140,
+      color: '#fff4ce',
+      text: clean.slice(0, 2000),
+      excerptSource: {
+        boardId: this.leftBoardId || this.app.store.doc?.id || null,
+        page: Math.max(1, Number(sourcePage) || 1),
+        box: sourceBox || null
+      }
+    };
+    this.app.store.add?.(card, 'pin excerpt');
+    this.app.surface?.invalidate?.();
+    return card;
+  }
+
+  /**
+   * Queue 3 (LiquidText-Lite): collect pinned excerpts and PDF markups for the collapsible summary strip.
+   */
+  collectSummaryExcerpts() {
+    const objs = this.app?.store?.objects || [];
+    return objs
+      .filter((o) => o && (o.excerptSource || o.type === 'pdf-markup'))
+      .map((o) => ({
+        id: o.id,
+        type: o.type,
+        text: String(o.text || o.label || '').trim(),
+        page: o.excerptSource?.page || o.page || 1,
+        sourceBoardId: o.excerptSource?.boardId || null
+      }));
+  }
+
   async createNewStudyBoard(title) {
     if (!title || !title.trim()) return;
     const name = title.trim();

@@ -2589,5 +2589,18 @@
   "Strikeout": "يتوسطه خط",
   "Copied": "تم النسخ",
   "EE / STEM": "الهندسة الكهربائية / STEM",
-  "Parallelogram": "متوازي أضلاع"
+  "Parallelogram": "متوازي أضلاع",
+  "Sent card to Anki": "تم إرسال البطاقة إلى Anki",
+  "Toggle selectable PDF text layer": "تبديل طبقة تحديد نص PDF",
+  "Select Text": "تحديد النص",
+  "PDF text selection closed": "تم إغلاق تحديد نص PDF",
+  "No PDF page on this board": "لا توجد صفحة PDF على هذه اللوحة",
+  "PDF text selection active": "تحديد نص PDF نشط",
+  "Open Obsidian Zettelkasten vault": "فتح خزنة Obsidian Zettelkasten",
+  "Obsidian": "Obsidian",
+  "Open EE STEM Lab (:8795)": "فتح EE STEM Lab (:8795)",
+  "EE STEM Lab": "EE STEM Lab",
+  "Open DeepTutor (:3782)": "فتح DeepTutor (:3782)",
+  "DeepTutor": "DeepTutor",
+  "Scratch Notes": "ملاحظات مسودة"
 }

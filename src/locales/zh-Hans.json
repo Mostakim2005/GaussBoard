@@ -2589,5 +2589,18 @@
   "Strikeout": "删除线",
   "Copied": "已复制",
   "EE / STEM": "电气 / STEM",
-  "Parallelogram": "平行四边形"
+  "Parallelogram": "平行四边形",
+  "Sent card to Anki": "已发送卡片到 Anki",
+  "Toggle selectable PDF text layer": "切换可选 PDF 文本层",
+  "Select Text": "选择文本",
+  "PDF text selection closed": "已关闭 PDF 文本选择",
+  "No PDF page on this board": "此画板没有 PDF 页面",
+  "PDF text selection active": "PDF 文本选择已启用",
+  "Open Obsidian Zettelkasten vault": "打开 Obsidian Zettelkasten 知识库",
+  "Obsidian": "Obsidian",
+  "Open EE STEM Lab (:8795)": "打开 EE STEM Lab (:8795)",
+  "EE STEM Lab": "EE STEM Lab",
+  "Open DeepTutor (:3782)": "打开 DeepTutor (:3782)",
+  "DeepTutor": "DeepTutor",
+  "Scratch Notes": "草稿笔记"
 }

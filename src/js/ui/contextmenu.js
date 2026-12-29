@@ -5,6 +5,7 @@ import { h, openPopover, closePopover } from './popover.js';
 import { icon } from './icons.js';
 import { t } from '../i18n.js';
 import { buildObsidianCaptureSnippet, buildAnkiCaptureCard, buildDeepTutorCapturePayload } from '../core/pentagram-capture.js';
+import { invokeAnkiConnect, resolveAnkiConnectUrl } from '../core/anki.js';
 import { PEN_COLORS, NOTE_COLORS, TEXT_COLORS, SHAPE_STROKES, SHAPE_FILLS } from './palettes.js';
 import { inkPaint } from '../core/render.js';
 import { boundsOf } from '../core/store.js';
@@ -132,6 +133,22 @@ export function showContextMenu(app, e, fromSelectionBar = false) {
     menu.appendChild(item(t('Send to Anki'), 'star', async () => {
       const card = buildAnkiCaptureCard(app, [...app.surface.selection]);
       if (!card) return;
+      try {
+        const url = await resolveAnkiConnectUrl();
+        await invokeAnkiConnect('createDeck', { deck: card.deckName }, url);
+        const noteId = await invokeAnkiConnect('addNote', {
+          note: {
+            deckName: card.deckName,
+            modelName: 'Basic',
+            fields: { Front: card.front, Back: card.back },
+            tags: card.tags
+          }
+        }, url);
+        if (noteId) {
+          app.toast?.(t('Sent card to Anki'));
+          return;
+        }
+      } catch { /* Anki offline — fall back to clipboard TSV */ }
       navigator.clipboard?.writeText?.(`${card.front}\t${card.back}\t${card.tags.join(' ')}`).catch(() => {});
       app.toast?.(t('Anki capture card copied'));
     }));

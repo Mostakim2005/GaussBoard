@@ -2589,5 +2589,18 @@
   "Strikeout": "Durchstreichen",
   "Copied": "Kopiert",
   "EE / STEM": "ET / MINT",
-  "Parallelogram": "Parallelogramm"
+  "Parallelogram": "Parallelogramm",
+  "Sent card to Anki": "Karte an Anki gesendet",
+  "Toggle selectable PDF text layer": "Auswählbare PDF-Textebene umschalten",
+  "Select Text": "Text auswählen",
+  "PDF text selection closed": "PDF-Textauswahl geschlossen",
+  "No PDF page on this board": "Keine PDF-Seite auf diesem Board",
+  "PDF text selection active": "PDF-Textauswahl aktiv",
+  "Open Obsidian Zettelkasten vault": "Obsidian-Zettelkasten-Vault öffnen",
+  "Obsidian": "Obsidian",
+  "Open EE STEM Lab (:8795)": "EE STEM Lab (:8795) öffnen",
+  "EE STEM Lab": "EE STEM Lab",
+  "Open DeepTutor (:3782)": "DeepTutor (:3782) öffnen",
+  "DeepTutor": "DeepTutor",
+  "Scratch Notes": "Notizentwurf"
 }

@@ -12,8 +12,9 @@ import {
   resolvePdfLink,
   shouldAutoAppendPage
 } from '../src/js/core/deep-pdf.js';
-import { validRef } from '../src/js/sharppdf.js';
+import { validRef, relocateLinkedPdf } from '../src/js/sharppdf.js';
 import { RIBBON_PRESETS } from '../src/js/ui/sidebar-ribbon.js';
+import { PEN_BUTTON_JOBS } from '../src/js/core/tools.js';
 import {
   summarizeSelection,
   buildObsidianCaptureSnippet,
@@ -172,5 +173,20 @@ describe('Ribbon Presets & Pentagram Capture Lasso', () => {
     const dt = buildDeepTutorCapturePayload(mockApp, ids);
     assert.equal(dt.boardId, 'b_ee101');
     assert.match(dt.prompt, /MOSFET Biasing/);
+  });
+
+  it('relocateLinkedPdf updates all matching linked PDF page objects and exposes PEN_BUTTON_JOBS', () => {
+    const doc = {
+      objects: [
+        { id: 'pg1', type: 'image', pdf: { id: 'linked_1', page: 1, mode: 'linked', path: 'C:\\Old\\Book.pdf' } },
+        { id: 'pg2', type: 'image', pdf: { id: 'linked_1', page: 2, mode: 'linked', path: 'C:\\Old\\Book.pdf' } },
+        { id: 'pg3', type: 'image', pdf: { id: 'a'.repeat(64) + '.pdf', page: 1, mode: 'attached' } }
+      ]
+    };
+    const count = relocateLinkedPdf(doc, 'linked_1', 'E:\\Books\\Book.pdf');
+    assert.equal(count, 2);
+    assert.equal(doc.objects[0].pdf.path, 'E:\\Books\\Book.pdf');
+    assert.equal(doc.objects[1].pdf.path, 'E:\\Books\\Book.pdf');
+    assert.ok(PEN_BUTTON_JOBS.includes('erase') && PEN_BUTTON_JOBS.includes('lasso') && PEN_BUTTON_JOBS.includes('lastPen'));
   });
 });

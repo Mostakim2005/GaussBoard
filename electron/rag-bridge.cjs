@@ -251,12 +251,12 @@ async function requestAudioTranscription({ file_path, filePath, audio_path, audi
   };
 }
 
-async function sendToDeepTutor({ mode = 'ask', prompt = '', title = '', boardId = null, xrefId = null, sourceUri = null, webUrl } = {}) {
+async function sendToDeepTutor({ mode = 'ask', prompt = '', title = '', boardId = null, xrefId = null, sourceUri = null, markdown = '', latex = [], imageDataUrl = null, apiUrl, webUrl, token, timeoutMs = 2500 } = {}) {
   const cfg = resolveDeepTutorConfig();
+  const resolvedApiUrl = apiUrl || cfg.url;
   const resolvedWebUrl = String(webUrl || cfg.webUrl || 'http://127.0.0.1:3782').replace(/\/+$/, '');
+  const resolvedToken = token !== undefined ? token : cfg.token;
 
-  // DeepTutor does not expose a tutoring context ingest endpoint (/api/v1/context);
-  // build the canonical web deep-link cleanly without firing a guaranteed 404 POST.
   const qs = new URLSearchParams({
     source: 'gaussboard',
     mode: String(mode || 'ask')
@@ -266,15 +266,50 @@ async function sendToDeepTutor({ mode = 'ask', prompt = '', title = '', boardId 
   if (title) qs.set('title', String(title));
   if (prompt) qs.set('prompt', String(prompt));
   if (sourceUri) qs.set('source_uri', String(sourceUri));
-  const deepLinkUrl = `${resolvedWebUrl}/?${qs.toString()}`;
+  const fallbackUrl = `${resolvedWebUrl}/?${qs.toString()}`;
+
+  // Try rich POST /api/v1/context handoff first; gracefully degrade to web deep-link if offline/404.
+  try {
+    const res = await requestLoopbackJson(resolvedApiUrl, {
+      method: 'POST',
+      pathSuffix: '/api/v1/context',
+      body: {
+        source_app: 'gaussboard',
+        mode: String(mode || 'ask'),
+        prompt: String(prompt || ''),
+        title: String(title || ''),
+        board_id: boardId || null,
+        xref_id: xrefId || null,
+        source_uri: sourceUri || null,
+        content: String(markdown || ''),
+        ...(Array.isArray(latex) && latex.length ? { latex } : {}),
+        ...(typeof imageDataUrl === 'string' && imageDataUrl.startsWith('data:image/') ? { image_data_url: imageDataUrl } : {})
+      },
+      token: resolvedToken,
+      timeoutMs
+    });
+    if (res.ok && (res.data?.session_url || res.data?.web_url || res.data?.context_id)) {
+      const url = res.data.session_url || res.data.web_url || `${resolvedWebUrl}/?context_id=${encodeURIComponent(res.data.context_id)}&source=gaussboard`;
+      return {
+        ok: true,
+        mode: 'api-context',
+        status: res.status || 200,
+        data: res.data,
+        sessionUrl: url,
+        webUrl: url,
+        offline: false,
+        error: null
+      };
+    }
+  } catch { /* fall back to clean web deep-link */ }
 
   return {
     ok: true,
     mode: 'web-deeplink',
     status: null,
     data: null,
-    sessionUrl: deepLinkUrl,
-    webUrl: deepLinkUrl,
+    sessionUrl: fallbackUrl,
+    webUrl: fallbackUrl,
     offline: false,
     error: null
   };

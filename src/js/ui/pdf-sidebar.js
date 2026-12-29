@@ -53,6 +53,34 @@ export class PdfSidebarDrawer {
       h('span', {}, t('Document Navigator'))
     );
 
+    const textToggleBtn = h('button', {
+      class: 'btn btn-ghost',
+      style: 'padding:2px 7px;font-size:11px;',
+      title: t('Toggle selectable PDF text layer')
+    }, t('Select Text'));
+    textToggleBtn.addEventListener('click', async () => {
+      if (this.app._pdfTextOverlay?.el) {
+        this.app._pdfTextOverlay.close();
+        this.app.toast?.(t('PDF text selection closed'));
+        return;
+      }
+      const curIdx = this.app.currentPageIndex?.() || 0;
+      const pdfPages = (this.app.store?.objects || []).filter((o) => o && o.type === 'image' && o.pdf);
+      const target = pdfPages[curIdx] || pdfPages[0];
+      if (!target) {
+        this.app.toast?.(t('No PDF page on this board'));
+        return;
+      }
+      const [{ PdfTextLayerOverlay }, { extractPageTextAndLinks }] = await Promise.all([
+        import('./pdf-text-layer.js'),
+        import('../sharppdf.js')
+      ]);
+      if (!this.app._pdfTextOverlay) this.app._pdfTextOverlay = new PdfTextLayerOverlay(this.app);
+      const data = await extractPageTextAndLinks(target);
+      this.app._pdfTextOverlay.mount(target, data);
+      this.app.toast?.(t('PDF text selection active'));
+    });
+
     const closeBtn = h('button', {
       class: 'btn btn-ghost',
       style: 'padding:2px 8px;font-size:14px;line-height:1;',
@@ -61,8 +89,8 @@ export class PdfSidebarDrawer {
     closeBtn.addEventListener('click', () => this.close());
 
     const header = h('div', {
-      style: 'padding:10px 14px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--stroke);'
-    }, titleEl, closeBtn);
+      style: 'padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid var(--stroke);'
+    }, titleEl, h('div', { style: 'display:flex;align-items:center;gap:4px;' }, textToggleBtn, closeBtn));
 
     // Tab buttons
     const tabToc = h('button', {

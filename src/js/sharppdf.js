@@ -362,6 +362,82 @@ async function openDoc(id, ref = null) {
 }
 
 /**
+ * Update all page objects referencing a relocated linked PDF path, clear broken status, and repaint.
+ */
+export function relocateLinkedPdf(doc, pdfId, newPath) {
+  if (!doc || !Array.isArray(doc.objects) || !pdfId || !newPath) return 0;
+  let updated = 0;
+  for (const o of doc.objects) {
+    if (o && o.type === 'image' && o.pdf && o.pdf.id === pdfId && o.pdf.mode === 'linked') {
+      o.pdf = { ...o.pdf, path: String(newPath) };
+      updated++;
+    }
+  }
+  if (updated > 0) {
+    broken.delete(pdfId);
+    for (const k of [...badPages]) if (k.startsWith(pdfId + '|')) badPages.delete(k);
+    const d = docs.get(pdfId);
+    if (d) { docs.delete(pdfId); d.promise.then((p) => p.destroy()).catch(() => {}); }
+    for (const k of [...tiles.keys()]) if (k.includes('|' + pdfId + '|')) dropTile(k);
+    repaint();
+  }
+  return updated;
+}
+
+/**
+ * Extract normalized text spans and link annotations for a single PDF page object
+ * (used by PdfTextLayerOverlay when the user activates text selection on a page).
+ */
+export async function extractPageTextAndLinks(pageObj) {
+  if (!pageObj || !validRef(pageObj.pdf)) return { items: [], links: [] };
+  const pdfDoc = await openDoc(pageObj.pdf.id, pageObj.pdf);
+  if (!pdfDoc) return { items: [], links: [] };
+  try {
+    const page = await pdfDoc.getPage(pageObj.pdf.page);
+    const vp = page.getViewport({ scale: 1 });
+    const [tc, annots] = await Promise.all([
+      page.getTextContent(),
+      page.getAnnotations({ intent: 'display' }).catch(() => [])
+    ]);
+    page.cleanup();
+    const items = [];
+    for (const it of tc.items || []) {
+      const str = typeof it.str === 'string' ? it.str : '';
+      if (!str) continue;
+      const tx = it.transform || [1, 0, 0, 1, 0, 0];
+      const x = (tx[4] || 0) / (vp.width || 1);
+      const fontH = Math.hypot(tx[2] || 0, tx[3] || 0) || Math.abs(it.height || 10);
+      const y = 1 - ((tx[5] || 0) + fontH) / (vp.height || 1);
+      const w = (Number(it.width) || 0) / (vp.width || 1);
+      const h = fontH / (vp.height || 1);
+      items.push({ str, rect: { x: Math.max(0, x), y: Math.max(0, y), w: Math.max(0, w), h: Math.max(0, h) } });
+    }
+    const links = [];
+    for (const a of annots || []) {
+      if (a?.subtype !== 'Link' || !Array.isArray(a.rect) || a.rect.length < 4) continue;
+      const [x1, y1, x2, y2] = a.rect;
+      const rect = {
+        x: Math.max(0, Math.min(x1, x2) / (vp.width || 1)),
+        y: Math.max(0, 1 - Math.max(y1, y2) / (vp.height || 1)),
+        w: Math.max(0, Math.abs(x2 - x1) / (vp.width || 1)),
+        h: Math.max(0, Math.abs(y2 - y1) / (vp.height || 1))
+      };
+      let destPage = null;
+      if (a.dest) {
+        try {
+          const explicit = typeof a.dest === 'string' ? await pdfDoc.getDestination(a.dest) : a.dest;
+          if (Array.isArray(explicit) && explicit[0]) destPage = (await pdfDoc.getPageIndex(explicit[0])) + 1;
+        } catch { /* ignore */ }
+      }
+      links.push({ rect, url: a.url || a.unsafeUrl || null, destPage });
+    }
+    return { items, links };
+  } catch {
+    return { items: [], links: [] };
+  }
+}
+
+/**
  * Lazily extract searchable text content across all PDF page objects on a board (used by Alt+F PdfFindBar).
  */
 export async function getPdfTextForBoard(doc) {
