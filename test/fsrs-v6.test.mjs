@@ -140,6 +140,32 @@ describe('FSRS-6 Engine (21 weights, Anki 25.07+/26.09 parity)', () => {
     assert.equal(typeof preview.easy, 'string');
   });
 
+  it('derives Review intervals directly from nextInterval(S) without double-multiplying Hard/Easy', () => {
+    const t0 = Date.UTC(2026, 11, 1, 0, 0, 0);
+    const reviewCard = {
+      modelVersion: 6,
+      due: t0 + 10 * 86400_000,
+      stability: 10,
+      difficulty: 5,
+      elapsed_days: 10,
+      scheduled_days: 10,
+      reps: 3,
+      lapses: 0,
+      state: State.Review,
+      last_review: t0
+    };
+    const tReview = t0 + 10 * 86400_000;
+    const hard = repeat(reviewCard, Rating.Hard, tReview);
+    const good = repeat(reviewCard, Rating.Good, tReview);
+    const easy = repeat(reviewCard, Rating.Easy, tReview);
+    // At REQUEST_RETENTION = 0.90, nextInterval(S) == Math.round(S) because R(S, S) = 0.90.
+    assert.equal(hard.scheduled_days, Math.max(1, Math.round(hard.stability)));
+    assert.equal(good.scheduled_days, Math.max(1, Math.round(good.stability)));
+    assert.equal(easy.scheduled_days, Math.max(1, Math.round(easy.stability)));
+    assert.ok(hard.scheduled_days < good.scheduled_days);
+    assert.ok(good.scheduled_days < easy.scheduled_days);
+  });
+
   it('produces identical finite results when called with legacy 17-weight arrays', () => {
     const t0 = Date.UTC(2026, 11, 23, 0, 0, 0);
     const legacy17 = [

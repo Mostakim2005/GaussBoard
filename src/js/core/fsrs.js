@@ -230,10 +230,10 @@ export function repeat(card, rating, now = Date.now(), w = DEFAULT_FSRS_WEIGHTS)
       scheduledDays = 1; // 1 day
     } else if (rating === Rating.Good) {
       newState = State.Review;
-      scheduledDays = Math.max(1, Math.round(newStability));
+      scheduledDays = nextInterval(newStability, REQUEST_RETENTION, params);
     } else if (rating === Rating.Easy) {
       newState = State.Review;
-      scheduledDays = Math.max(2, Math.round(newStability * 1.5));
+      scheduledDays = Math.max(2, nextInterval(newStability, REQUEST_RETENTION, params));
     }
   } else if (currentCard.state === State.Learning || currentCard.state === State.Relearning) {
     const baseD = currentCard.difficulty > 0 ? clamp(currentCard.difficulty, 1.0, 10.0) : initDifficulty(rating, params);
@@ -275,12 +275,9 @@ export function repeat(card, rating, now = Date.now(), w = DEFAULT_FSRS_WEIGHTS)
       newStability = roundedElapsed === 0
         ? shortTermStability(baseS, rating, params)
         : nextRecallStability(baseD, baseS, r, rating, params);
+      // w15 (Hard penalty) and w16 (Easy bonus) are already applied inside nextRecallStability;
+      // derive scheduledDays directly from nextInterval without double-multiplying.
       scheduledDays = nextInterval(newStability, REQUEST_RETENTION, params);
-      if (rating === Rating.Hard) {
-        scheduledDays = Math.max(1, Math.round(scheduledDays * 0.7));
-      } else if (rating === Rating.Easy) {
-        scheduledDays = Math.max(scheduledDays + 1, Math.round(scheduledDays * 1.3));
-      }
     }
   }
 

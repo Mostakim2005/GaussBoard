@@ -511,13 +511,12 @@ async function safetyInfo() {
 }
 async function moveSafetyCopies(target, reset = false) {
   const to = reset ? defaultSafetyDir() : safetyFolderFor(target);
-  const within = (parent, child) => { const rel = path.relative(parent, child); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
   if (!reset) {
     if (typeof target !== 'string' || !path.isAbsolute(target)) return { ok: false, error: 'Choose a folder.' };
-    if (within(path.resolve(dataDir()), to) || within(to, path.resolve(dataDir()))) {
+    if (isPathWithin(path.resolve(dataDir()), to) || isPathWithin(to, path.resolve(dataDir()))) {
       return { ok: false, error: 'Choose a folder outside the boards folder: the safety copies are there for when the boards folder breaks.' };
     }
-    if (within(path.resolve(app.getAppPath()), to)) return { ok: false, error: 'Choose a folder outside the GaussBoard application.' };
+    if (isPathWithin(path.resolve(app.getAppPath()), to)) return { ok: false, error: 'Choose a folder outside the GaussBoard application.' };
   }
   const from = safetyDir();
   try {
@@ -545,9 +544,27 @@ async function moveSafetyCopies(target, reset = false) {
   safetyDirSeen = { dir: reset ? null : to, at: Date.now(), ok: true };
   return { ok: true, dir: to, moved };
 }
+const SAFETY_TAKEN_MAX = 2000;
+const MEDIA_SPARED_MAX = 5000;
+const ASSET_HASH_CACHE_MAX = 2000;
 const safetyTaken = new Set();
 const mediaSpared = new Set();
 const assetHashCache = new Map(); // filePath -> { mtimeMs, size, ok }
+function addBoundedSet(set, value, max) {
+  if (set.size >= max && !set.has(value)) {
+    const first = set.values().next().value;
+    if (first !== undefined) set.delete(first);
+  }
+  set.add(value);
+}
+function setBoundedMap(map, key, value, max) {
+  if (map.has(key)) map.delete(key);
+  else if (map.size >= max) {
+    const first = map.keys().next().value;
+    if (first !== undefined) map.delete(first);
+  }
+  map.set(key, value);
+}
 const spareMediaDir = () => path.join(safetyDir(), 'assets');
 async function fileMatchesName(file, name) {
   const want = name.split('.')[0].toLowerCase();
@@ -570,13 +587,13 @@ async function bytesMatchName(buf, name) {
 async function spareMedia(name) {
   if (safetyOff() || !ASSET_NAME.test(name) || mediaSpared.has(name)) return false;
   const dest = path.join(spareMediaDir(), name);
-  try { await fsp.access(dest); mediaSpared.add(name); return false; } catch {}
+  try { await fsp.access(dest); addBoundedSet(mediaSpared, name, MEDIA_SPARED_MAX); return false; } catch {}
   const src = path.join(assetsDir(), name);
   if (!(await fileMatchesName(src, name))) return false;
   try {
     await fsp.mkdir(spareMediaDir(), { recursive: true });
     await copyFileAtomic(src, dest);
-    mediaSpared.add(name);
+    addBoundedSet(mediaSpared, name, MEDIA_SPARED_MAX);
     return true;
   } catch { return false; }
 }
@@ -588,7 +605,7 @@ async function mediaFromSpare(name) {
   const dest = path.join(assetsDir(), name);
   fsp.mkdir(assetsDir(), { recursive: true })
     .then(() => copyFileAtomic(spare, dest))
-    .then(() => fsp.stat(dest).then((st) => assetHashCache.set(dest, { mtimeMs: st.mtimeMs, size: st.size, ok: true })))
+    .then(() => fsp.stat(dest).then((st) => setBoundedMap(assetHashCache, dest, { mtimeMs: st.mtimeMs, size: st.size, ok: true }, ASSET_HASH_CACHE_MAX)))
     .catch(() => {});
   return buf;
 }
@@ -622,7 +639,7 @@ async function backfillSafetyCopies() {
         if (!(await looksWhole(file))) continue;
         await fsp.mkdir(safetyDir(), { recursive: true });
         await copyFileAtomic(file, dest);
-        safetyTaken.add(dir + '|' + path.basename(f, '.json'));
+        addBoundedSet(safetyTaken, dir + '|' + path.basename(f, '.json'), SAFETY_TAKEN_MAX);
       } catch {}
       await new Promise((r) => setTimeout(r, SAFETY_PAUSE_MS));
     }
@@ -666,7 +683,7 @@ async function takeSafetyCopy(dir, id) {
     if (!(await looksWhole(file))) return;
     await fsp.mkdir(safetyDir(), { recursive: true });
     await copyFileAtomic(file, path.join(safetyDir(), id + '.json'));
-    safetyTaken.add(key);
+    addBoundedSet(safetyTaken, key, SAFETY_TAKEN_MAX);
   } catch (e) { console.warn('[safety] no copy of', id, e?.message || e); }
 }
 
@@ -2172,14 +2189,14 @@ function ipc() {
         ok = true;
       } else {
         ok = await bytesMatchName(buf, id);
-        assetHashCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, ok });
+        setBoundedMap(assetHashCache, file, { mtimeMs: st.mtimeMs, size: st.size, ok }, ASSET_HASH_CACHE_MAX);
       }
     } catch { buf = null; ok = false; }
     if (!safetyOff() && (!buf || !ok)) {
       const spare = await mediaFromSpare(id).catch(() => null);
       if (spare) { buf = spare; ok = true; }
     }
-    if (!buf) return null;
+    if (!buf || !ok) return null;
     const mime = ASSET_MIME[String(id).split('.').pop()] || 'application/octet-stream';
     return 'data:' + mime + ';base64,' + buf.toString('base64');
   });

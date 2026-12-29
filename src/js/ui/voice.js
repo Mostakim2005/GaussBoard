@@ -360,7 +360,26 @@ export class VoiceNotes {
   setOpen(p, to) {
     if (!p || p.kTo === to) return;
     p.kFrom = this.openK(p); p.kTo = to; p.tA = performance.now();
+    this._ensureFollow(p);
     this.app.surface.invalidate();
+  }
+
+  _ensureFollow(player) {
+    if (!player || this.player !== player || player.raf) return;
+    const follow = () => {
+      if (this.player !== player) return;
+      player.raf = 0;
+      if (!this.app.store.get(player.id)) { this.closePlayer(false); return; }
+      const moving = this.openK(player) !== player.kTo;
+      if (!player.audio.paused || moving || player.settle) this.app.surface.invalidate();
+      if ((moving || player.settle) && this.app.surface.selection.has(player.id)) followSelectionBar(this.app);
+      player.settle = moving;
+      // Stop RAF when paused and fully settled so idle CPU drops to ~0%.
+      if (!player.audio.paused || moving || player.settle) {
+        player.raf = requestAnimationFrame(follow);
+      }
+    };
+    player.raf = requestAnimationFrame(follow);
   }
 
   isOpen(id) { return !!this.player && this.player.id === id; }
@@ -429,18 +448,9 @@ export class VoiceNotes {
       player.endTimer = setTimeout(() => { if (this.player === player && player.ended) this.closePlayer(); }, 900);
     });
     audio.addEventListener('pause', () => { this.app.surface.invalidate(); syncVoiceButton(this.app); });
-    audio.addEventListener('play', () => { player.ended = false; this.app.surface.invalidate(); syncVoiceButton(this.app); });
+    audio.addEventListener('play', () => { player.ended = false; this._ensureFollow(player); this.app.surface.invalidate(); syncVoiceButton(this.app); });
     this.start_(player);
-    const follow = () => {
-      if (this.player !== player) return;
-      if (!this.app.store.get(id)) { this.closePlayer(false); return; }
-      const moving = this.openK(player) !== player.kTo;
-      if (!audio.paused || moving || player.settle) this.app.surface.invalidate();
-      if ((moving || player.settle) && this.app.surface.selection.has(id)) followSelectionBar(this.app);
-      player.settle = moving;
-      player.raf = requestAnimationFrame(follow);
-    };
-    player.raf = requestAnimationFrame(follow);
+    this._ensureFollow(player);
     this.app.surface.invalidate();
     return true;
   }
