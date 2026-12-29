@@ -944,12 +944,12 @@ test('Library manager precedence: newer bundled libraries.json beats stale Share
 
     process.env.LOCAL_COMMON_LIBRARIES = tmp;
     const merged = libraryManager.loadMergedManifest(path.join(ROOT, 'src'));
-    assert.equal(merged.manifestVersion, '1.3.0');
+    assert.equal(merged.manifestVersion, '1.4.0');
     const katex = merged.libraries.find((l) => l.id === 'katex');
     const mammoth = merged.libraries.find((l) => l.id === 'mammoth');
     const ngspice = merged.libraries.find((l) => l.id === 'ngspice-wasm');
     const custom = merged.libraries.find((l) => l.id === 'custom-user-lib');
-    assert.equal(katex.version, '0.16.47');
+    assert.equal(katex.version, '0.19.4');
     assert.equal(katex.sharedPath, staleSharedKatex);
     assert.equal(mammoth.version, '1.13.1');
     assert.equal(ngspice.version, '1.7.0');

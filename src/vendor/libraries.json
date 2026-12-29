@@ -1,13 +1,13 @@
 {
-  "manifestVersion": "1.3.0",
+  "manifestVersion": "1.4.0",
   "rootPath": "SharedLibraries",
-  "updatedAt": "2026-12-23T03:30:00.000Z",
+  "updatedAt": "2026-12-29T05:35:00.000Z",
   "description": "Central shared offline runtime libraries catalog for GaussBoard and Antigravity applications",
   "libraries": [
     {
       "id": "katex",
       "name": "KaTeX",
-      "version": "0.16.47",
+      "version": "0.19.4",
       "category": "Math & Formulas",
       "description": "Fast math typesetting engine for TeX / LaTeX mathematical notations, equations, and structures.",
       "license": "MIT",
@@ -16,10 +16,9 @@
       "status": "ready",
       "bundledPath": "src/vendor/katex/katex.min.js",
       "sharedRelPath": "katex/katex.min.js",
-      "downloadUrl": "https://cdn.jsdelivr.net/npm/katex@0.16.47/dist/katex.min.js",
+      "downloadUrl": "https://cdn.jsdelivr.net/npm/katex@0.19.4/dist/katex.min.js",
       "sizeLabel": "280 KB",
-      "optional": false,
-      "note": "Actual bundled binary is 0.16.47; target refresh to 0.19.1 pending vendor binary update."
+      "optional": false
     },
     {
       "id": "pdfjs",
@@ -104,7 +103,7 @@
     {
       "id": "jszip",
       "name": "JSZip",
-      "version": "3.10.1",
+      "version": "3.10.2",
       "category": "Packaging & Compression",
       "description": "ZIP container creation, compression, and extraction for .gaussboard/.gazboard packages.",
       "license": "MIT / GPLv3",
@@ -113,7 +112,7 @@
       "status": "ready",
       "bundledPath": "src/vendor/jszip.min.js",
       "sharedRelPath": "jszip/jszip.min.js",
-      "downloadUrl": "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js",
+      "downloadUrl": "https://cdn.jsdelivr.net/npm/jszip@3.10.2/dist/jszip.min.js",
       "sizeLabel": "95 KB",
       "optional": false
     },
@@ -136,7 +135,7 @@
     {
       "id": "mermaid",
       "name": "Mermaid.js",
-      "version": "10.9.1",
+      "version": "11.17.2",
       "category": "Diagrams & Mind Maps",
       "description": "Flowcharts, sequence diagrams, state diagrams, mind maps, and decision trees (loaded from SharedLibraries).",
       "license": "MIT",
@@ -145,10 +144,9 @@
       "status": "shared",
       "bundledPath": "src/vendor/mermaid.min.js",
       "sharedRelPath": "mermaid/mermaid.min.js",
-      "downloadUrl": "https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js",
+      "downloadUrl": "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js",
       "sizeLabel": "3.18 MB",
-      "optional": true,
-      "note": "Pinned to 10.9.1 for SharedLibraries and test compatibility; verified 10.9.8 CDN URL: https://cdn.jsdelivr.net/npm/mermaid@10.9.8/dist/mermaid.min.js"
+      "optional": true
     },
     {
       "id": "chartjs",

@@ -21,7 +21,7 @@ export function loadMermaid(app = null) {
       globalName: 'mermaid',
       vendorPath: './vendor/mermaid.min.js',
       sharedPath: './shared-lib/mermaid/mermaid.min.js',
-      downloadUrl: 'https://cdn.jsdelivr.net/npm/mermaid@10.9.8/dist/mermaid.min.js',
+      downloadUrl: 'https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js',
       app: app || (typeof window !== 'undefined' ? window.app : null)
     }).then((m) => {
       if (m) {
@@ -149,6 +149,21 @@ export function validateChartConfig(cfgOrStr) {
 }
 
 /**
+ * Defense-in-depth SVG sanitizer for Mermaid/diagram markup before DOM or image embedding.
+ * Strips <script>, <foreignObject> script payloads, inline on* event handlers, and javascript:/vbscript: URIs.
+ * @param {string} rawSvg
+ * @returns {string}
+ */
+export function sanitizeSvgMarkup(rawSvg) {
+  let s = String(rawSvg || '');
+  s = s.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+  s = s.replace(/<script\b[^>]*\/\s*>/gi, '');
+  s = s.replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  s = s.replace(/(href|xlink:href)\s*=\s*(["'])\s*(?:javascript|vbscript|data:text\/html):[\s\S]*?\2/gi, '$1=$2#$2');
+  return s;
+}
+
+/**
  * Renders Mermaid diagram code into an SVG string and data URL.
  * @param {string} code
  * @param {string} id
@@ -158,9 +173,9 @@ export async function renderMermaidSvg(code, id = 'mmd_' + Math.random().toStrin
   const mermaid = await loadMermaid();
   if (!mermaid) throw new Error('Mermaid renderer unavailable');
 
-  // Render SVG element
+  // Render SVG element and apply defense-in-depth sanitization
   const res = await mermaid.render(id, code.trim());
-  const svg = res.svg;
+  const svg = sanitizeSvgMarkup(res.svg);
 
   // Extract dimensions
   let w = 600, h = 400;

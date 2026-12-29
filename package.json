@@ -61,10 +61,10 @@
   ],
   "license": "MIT",
   "devDependencies": {
-    "electron": "^43.8.1",
+    "electron": "^44.13.3",
     "electron-builder": "^26.15.3",
-    "jszip": "^3.10.1",
-    "mammoth": "^1.8.0",
+    "jszip": "^3.10.2",
+    "mammoth": "^1.13.1",
     "pdfjs-dist": "4.10.38"
   },
   "build": {
@@ -210,6 +210,6 @@
     }
   },
   "dependencies": {
-    "electron-updater": "6.8.10"
+    "electron-updater": "6.8.11"
   }
 }

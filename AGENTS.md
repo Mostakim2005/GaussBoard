@@ -13,7 +13,7 @@
 ## 2. Repository Identity & Stack
 - **Project Name:** GaussBoard
 - **Verification Mode:** `GitHub-First (Remote Configured)`
-- **Runtime / Stack:** Node.js v20+ (CI pins Node 22), vanilla ES6 modules, Electron ^43.8.1 (`43.8.3` in lockfile), HTML5 Canvas 2D with zero frontend frameworks (`window.board` contract across Electron + PWA).
+- **Runtime / Stack:** Node.js v20+ (CI pins Node 22), vanilla ES6 modules, Electron ^44.13.3, HTML5 Canvas 2D with zero frontend frameworks (`window.board` contract across Electron + PWA).
 - **Target OS / Output:** Windows x64 portable `.exe` + NSIS installer (`dist/`), macOS dmg/zip, Linux AppImage/deb, Android APK (`android/`).
 - **Shared Libraries & Local Ports:** Optional heavy engines resolve from `%LOCALAPPDATA%\SharedLibraries` via `src/vendor/libraries.json`; ecosystem peers from `%USERPROFILE%\.local\share\ecosystem-registry.json` (`Obsidian Agent Manager :27125`, `RAG Manager :27130`, `DeepTutor :8001`, `AnkiConnect :8765`); LAN handoff uses UDP `53319` discovery & TCP `53318` transfer.
 - **Integrates With:** `RAG Manager` (`:27130`), `Obsidian Agent Manager` (`:27125`), `Mermaid Manager`, `DeepTutor` (`:8001`), `AnkiConnect` (`:8765`), `Anki Pentagram Bridge` (`:8766`), `@contract :: pentagram-interop` (`@pc-manager/contracts/pentagram-interop.md`, `@pc-manager/initiatives/pentagram-rag-completion.md`)
@@ -51,7 +51,7 @@
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
-This project is indexed by GitNexus as **GaussBoard** (13135 symbols, 46674 relationships, 964 execution flows).
+This project is indexed by GitNexus as **GaussBoard** (14151 symbols, 50482 relationships, 1000 execution flows).
 
 > Index stale? Run `node .gitnexus/run.cjs analyze --index-only` from the project root — it auto-selects an available runner. No `.gitnexus/run.cjs` yet? Bootstrap with `npx`, `bunx`, or `pnpm dlx` — e.g. `bunx gitnexus@latest analyze` (npm 11 npx crash; #1939).
 

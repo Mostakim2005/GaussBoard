@@ -10,6 +10,7 @@ import { route, routeOrthogonal, useConnectorStore } from '../src/js/core/connec
 import { setPresentLaser, togglePresentLaser, pushPresentLaserPoint, syncPresentBar } from '../src/js/ui/present.js';
 import { GRID_COLUMN_OPTIONS } from '../src/js/ui/pagepicker.js';
 import { svgBackgroundPattern, buildSvg } from '../src/js/export.js';
+import { sanitizeSvgMarkup } from '../src/js/core/diagrams.js';
 import { pageRects } from '../src/js/core/pages.js';
 import { drawSketchyShapeCanvas } from '../src/js/core/sketchy.js';
 import { Store } from '../src/js/core/store.js';
@@ -277,12 +278,20 @@ test('export.js emits world-aligned SVG grid patterns with zero drift and suppor
   }
 });
 
-test('diagrams.js pins mermaid@10.9.8 and chart.js@4.6.3 CDN URLs', () => {
+test('diagrams.js pins mermaid@11.17.2, chart.js@4.6.3, and sanitizes SVG payloads', () => {
   const src = readRel('src/js/core/diagrams.js');
-  assert.match(src, /https:\/\/cdn\.jsdelivr\.net\/npm\/mermaid@10\.9\.8\/dist\/mermaid\.min\.js/);
+  assert.match(src, /https:\/\/cdn\.jsdelivr\.net\/npm\/mermaid@11\.17\.2\/dist\/mermaid\.min\.js/);
   assert.match(src, /https:\/\/cdn\.jsdelivr\.net\/npm\/chart\.js@4\.6\.3\/dist\/chart\.umd\.min\.js/);
+  assert.match(src, /securityLevel:\s*'strict'/);
   assert.ok(!src.includes('mermaid@10.9.1'));
   assert.ok(!src.includes('chart.js@4.4.7'));
+
+  const dirty = '<svg><script>alert(1)</script><a href="javascript:alert(2)" onclick="evil()">x</a><g onload="bad()"></g></svg>';
+  const clean = sanitizeSvgMarkup(dirty);
+  assert.ok(!clean.includes('<script'), 'script tag stripped');
+  assert.ok(!/javascript:/i.test(clean), 'javascript: URI neutralized');
+  assert.ok(!/\sonclick=/i.test(clean), 'onclick handler stripped');
+  assert.ok(!/\sonload=/i.test(clean), 'onload handler stripped');
 });
 
 test('sketchy.js falls back cleanly when window.rough is absent', () => {

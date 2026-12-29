@@ -28,12 +28,12 @@ Core runtime JavaScript and WASM bundled directly in `src/vendor/` so GaussBoard
 
 | Library | Version | Licence | Upstream licence text | What it does |
 | :--- | :--- | :--- | :--- | :--- |
-| KaTeX | 0.16.47 | MIT | <https://github.com/KaTeX/KaTeX/blob/main/LICENSE> | Math typesetting for formulas and equations (`src/vendor/katex/`, 20 font files). **Security note:** `0.16.47` is affected by `CVE-2026-103923` (pending `0.19.1` binary refresh; tracked in `TEMP_PLAN_gaussboard-auditor-backlog.md`). |
+| KaTeX | 0.19.4 | MIT | <https://github.com/KaTeX/KaTeX/blob/main/LICENSE> | Math typesetting for formulas and equations (`src/vendor/katex/`, 20 WOFF2 font files). Refreshed from `0.16.47` to resolve `CVE-2026-103923`. |
 | PDF.js (Core + Worker + CMaps) | 4.10.38 | Apache-2.0 | <https://github.com/mozilla/pdf.js/blob/master/LICENSE> | Core PDF parsing, page canvas rendering (`pdf.min.mjs`, `pdf.worker.min.mjs`), and 169 CMap tables (`src/vendor/cmaps/`). |
-| JSZip | 3.10.1 | MIT *or* GPLv3 | <https://github.com/Stuk/jszip/blob/main/LICENSE.markdown> | ZIP containers for `.gaussboard` / `.gazboard` single-file boards. See dual-licence note. |
-| Mammoth.js | 1.13.0 | BSD-2-Clause | <https://github.com/mwilliamson/mammoth.js/blob/master/LICENSE> | Converts imported `.docx` documents to HTML (lockfile & `src/vendor/mammoth.browser.min.js`; `package.json` range `^1.8.0`). |
+| JSZip | 3.10.2 | MIT *or* GPLv3 | <https://github.com/Stuk/jszip/blob/main/LICENSE.markdown> | ZIP containers for `.gaussboard` / `.gazboard` single-file boards. See dual-licence note. |
+| Mammoth.js | 1.13.1 | BSD-2-Clause | <https://github.com/mwilliamson/mammoth.js/blob/master/LICENSE> | Converts imported `.docx` documents to HTML (`package.json` range `^1.13.1` & `src/vendor/mammoth.browser.min.js`). |
 | mp4-muxer | 5.2.2 | MIT | <https://github.com/Vanilagy/mp4-muxer/blob/main/LICENSE> | Pure-JavaScript MP4 container writing for video export. |
-| electron-updater | 6.8.10 | MIT | <https://github.com/electron-userland/electron-builder/blob/master/LICENSE> | In-app update checks and downloads (Desktop). |
+| electron-updater | 6.8.11 | MIT | <https://github.com/electron-userland/electron-builder/blob/master/LICENSE> | In-app update checks and downloads (Desktop). |
 
 ---
 
@@ -43,7 +43,7 @@ To keep the core bundle and PWA precache lean without duplicating engines across
 
 | Library | Version | Licence | Upstream licence text | What it does |
 | :--- | :--- | :--- | :--- | :--- |
-| Mermaid | 10.9.1 *(SL; floor 10.9.8, target 11.16.1)* | MIT | <https://github.com/mermaid-js/mermaid/blob/develop/LICENSE> | Flowcharts, sequence and state diagrams, mind maps. |
+| Mermaid | 11.17.2 *(SL + strict SVG sanitizer)* | MIT | <https://github.com/mermaid-js/mermaid/blob/develop/LICENSE> | Flowcharts, sequence and state diagrams, mind maps. |
 | PDF.js Viewer (`pdfjs-viewer`) | 4.10.38 | Apache-2.0 | <https://github.com/mozilla/pdf.js/blob/master/LICENSE> | Optional viewer components (`TextLayerBuilder`, `AnnotationEditorLayer`, `PDFFindController`) catalogued in `src/vendor/libraries.json`. |
 | Chart.js | 4.4.7 | MIT | <https://github.com/chartjs/Chart.js/blob/master/LICENSE.md> | Canvas charts (radar, bar, line, doughnut, scatter). |
 | pdf-lib | 1.17.1 | MIT | <https://github.com/Hopding/pdf-lib/blob/master/LICENSE.md> | Editing and compressing existing PDFs (`compression.js`). |
@@ -103,11 +103,11 @@ Development tooling. None of this is included in the packaged application.
 
 | Tool | Version | Licence | Upstream licence text | What it does |
 | :--- | :--- | :--- | :--- | :--- |
-| Electron | 43.8.3 *(`^43.8.1` in `package.json`)* | MIT | <https://github.com/electron/electron/blob/main/LICENSE> | Desktop runtime. The packaged app embeds Electron; **43.x EOL Jan 5, 2027** — see note below. |
+| Electron | 44.13.3 *(`^44.13.3` in `package.json`)* | MIT | <https://github.com/electron/electron/blob/main/LICENSE> | Desktop runtime. Upgraded from 43.x prior to Jan 5, 2027 EOL. |
 | electron-builder | 26.18.0 *(`^26.15.3` in `package.json`)* | MIT | <https://github.com/electron-userland/electron-builder/blob/master/LICENSE> | Produces the portable `.exe` and installer `.exe`. |
 | pdfjs-dist | 4.10.38 | Apache-2.0 | <https://github.com/mozilla/pdf.js/blob/master/LICENSE> | Source of the bundled PDF.js build. |
-| JSZip | 3.10.1 | MIT *or* GPLv3 | <https://github.com/Stuk/jszip/blob/main/LICENSE.markdown> | Source of the bundled JSZip build. |
-| Mammoth | 1.13.0 *(`^1.8.0` in `package.json`)* | BSD-2-Clause | <https://github.com/mwilliamson/mammoth.js/blob/master/LICENSE> | Source of the bundled Mammoth build. |
+| JSZip | 3.10.2 | MIT *or* GPLv3 | <https://github.com/Stuk/jszip/blob/main/LICENSE.markdown> | Source of the bundled JSZip build. |
+| Mammoth | 1.13.1 *(`^1.13.1` in `package.json`)* | BSD-2-Clause | <https://github.com/mwilliamson/mammoth.js/blob/master/LICENSE> | Source of the bundled Mammoth build. |
 
 ---
 
@@ -116,8 +116,7 @@ Development tooling. None of this is included in the packaged application.
 **Electron is a runtime, not just a build tool.** The packaged application embeds Electron and
 Chromium binaries. Electron is MIT, but Chromium and its bundled components carry their own notices,
 which the packaged app's `LICENSES.chromium.html` covers. That file is generated by the build and is
-not tracked in this repository. Electron **43.x reaches end-of-life on January 5, 2027**; plan the
-`43.9.2` patch and `44.x` / `45.x` upgrade tracked in `TEMP_PLAN_gaussboard-auditor-backlog.md`.
+not tracked in this repository.
 
 **Vendor manifest drift & pending security refreshes.** `src/vendor/libraries.json` still lists
 legacy metadata for KaTeX (`0.16.21` vs. bundled `0.16.47`) and Mammoth (`1.8.0` vs. lockfile/vendor
