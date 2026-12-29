@@ -296,6 +296,81 @@ async function checkEcosystemHealth({ servicesOverride } = {}) {
   };
 }
 
+function requestObsidianLoopback({ method = 'GET', pathSuffix = '/', body = null, apiUrl, token, timeoutMs = 4000 }) {
+  return new Promise((resolve) => {
+    const cfg = resolveObsidianApiConfig();
+    const resolvedUrl = apiUrl || cfg.url;
+    const resolvedToken = token !== undefined ? token : cfg.token;
+    if (!resolvedUrl || !resolvedToken) {
+      resolve({ ok: false, offline: true, error: 'Obsidian Agent Manager credentials unavailable' });
+      return;
+    }
+    let endpoint;
+    try {
+      endpoint = new URL(pathSuffix, `${String(resolvedUrl).replace(/\/+$/, '')}/`);
+    } catch {
+      resolve({ ok: false, offline: true, error: 'Invalid Obsidian Agent Manager URL' });
+      return;
+    }
+    const host = endpoint.hostname.toLowerCase();
+    if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1' && host !== '[::1]') {
+      resolve({ ok: false, offline: true, error: 'Non-loopback Obsidian URL rejected' });
+      return;
+    }
+    const payload = body == null ? null : (typeof body === 'string' ? body : JSON.stringify(body));
+    const headers = { Authorization: `Bearer ${resolvedToken}` };
+    if (payload !== null) {
+      headers['Content-Type'] = 'application/json; charset=utf-8';
+      headers['Content-Length'] = Buffer.byteLength(payload, 'utf8');
+    }
+    const transport = endpoint.protocol === 'https:' ? https : http;
+    let settled = false;
+    const done = (val) => { if (!settled) { settled = true; resolve(val); } };
+    const req = transport.request(endpoint, { method, timeout: timeoutMs, headers }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        let parsed = null;
+        try { parsed = raw ? JSON.parse(raw) : {}; } catch { parsed = { text: raw }; }
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          done({ ok: false, status: res.statusCode, error: parsed?.error || `HTTP ${res.statusCode}` });
+          return;
+        }
+        done({ ok: true, status: res.statusCode, data: parsed });
+      });
+    });
+    req.on('timeout', () => { req.destroy(); done({ ok: false, offline: true, error: 'Timeout' }); });
+    req.on('error', () => done({ ok: false, offline: true, error: 'Offline' }));
+    if (payload !== null) req.write(payload, 'utf8');
+    req.end();
+  });
+}
+
+async function getObsidianLiveContext(options = {}) {
+  const res = await requestObsidianLoopback({ method: 'GET', pathSuffix: '/context', ...options });
+  if (!res.ok) return { ok: false, offline: !!res.offline, error: res.error };
+  const d = res.data || {};
+  return {
+    ok: true,
+    path: d.activeFile || d.path || d.file || null,
+    content: d.content || d.activeContent || d.excerpt || '',
+    data: d
+  };
+}
+
+async function appendObsidianLiveNote({ path: notePath = null, content = '' } = {}, options = {}) {
+  const text = String(content || '').trim();
+  if (!text) return { ok: false, error: 'Empty content' };
+  const res = await requestObsidianLoopback({
+    method: 'POST',
+    pathSuffix: '/note/append',
+    body: { ...(notePath ? { path: notePath } : {}), content: `\n${text}\n` },
+    ...options
+  });
+  return res.ok ? { ok: true, data: res.data } : { ok: false, offline: !!res.offline, error: res.error };
+}
+
 module.exports = {
   findObsidianCli,
   resolveObsidianVaultDir,
@@ -303,5 +378,7 @@ module.exports = {
   parseGaussBoardDeepLink,
   deepLinkFromArgv,
   syncToObsidianVault,
+  getObsidianLiveContext,
+  appendObsidianLiveNote,
   checkEcosystemHealth
 };

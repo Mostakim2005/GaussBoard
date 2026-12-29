@@ -123,6 +123,7 @@ const PRECACHE_ASSETS = [
   './js/ui/dictionary-popover.js',
   './js/ui/function-grapher.js',
   './js/ui/graph-view.js',
+  './js/ui/hexagon-drawers.js',
   './js/ui/icons.js',
   './js/ui/library-inspector.js',
   './js/ui/molecule-viewer.js',

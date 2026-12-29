@@ -1342,15 +1342,23 @@ export class SidebarRibbon {
         type: 'button',
         class: 'btn',
         style: 'flex:1;min-width:90px;padding:5px 8px;font-size:11.5px;',
-        title: t('Open Obsidian Zettelkasten vault'),
-        onclick: () => window.board?.openExternal?.('obsidian://open?vault=Zettelkasten')
+        title: t('Open Live Obsidian Drawer (:27125)'),
+        onclick: async () => {
+          const { HexagonLiveDrawer } = await import('./hexagon-drawers.js');
+          if (!this.app._hexagonDrawer) this.app._hexagonDrawer = new HexagonLiveDrawer(this.app);
+          this.app._hexagonDrawer.openObsidianDrawer();
+        }
       }, '🗒️ ' + t('Obsidian')),
       h('button', {
         type: 'button',
         class: 'btn',
         style: 'flex:1;min-width:90px;padding:5px 8px;font-size:11.5px;',
-        title: t('Open EE STEM Lab (:8795)'),
-        onclick: () => window.board?.openExternal?.('http://127.0.0.1:8795')
+        title: t('Open Live EE STEM Lab Drawer (:8795)'),
+        onclick: async () => {
+          const { HexagonLiveDrawer } = await import('./hexagon-drawers.js');
+          if (!this.app._hexagonDrawer) this.app._hexagonDrawer = new HexagonLiveDrawer(this.app);
+          this.app._hexagonDrawer.openEeStemLabDrawer();
+        }
       }, '⚡ ' + t('EE STEM Lab')),
       h('button', {
         type: 'button',
@@ -1417,12 +1425,27 @@ export class SidebarRibbon {
           return;
         }
         for (const item of res.results) {
+          const pdfPath = [item.filePath, item.file_path, item.path, item.sourceUri]
+            .find((p) => typeof p === 'string' && /\.pdf$/i.test(p.trim()) && !/^https?:/i.test(p.trim())) || null;
           const row = h('div', {
             style: 'padding:10px 12px;border-radius:10px;border:1px solid var(--line,rgba(128,128,128,0.2));background:var(--surface-2,rgba(128,128,128,0.06));cursor:pointer;display:flex;flex-direction:column;gap:4px;'
           },
             h('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;' },
               h('strong', { style: 'font-size:13px;' }, item.title || 'Result'),
-              h('span', { style: 'font-size:11px;padding:2px 7px;border-radius:999px;background:#1d4ed8;color:#ffffff;' }, item.sourceApp || 'rag')
+              h('div', { style: 'display:flex;align-items:center;gap:6px;' },
+                pdfPath ? h('button', {
+                  type: 'button',
+                  class: 'btn primary',
+                  style: 'padding:2px 7px;font-size:11px;',
+                  onclick: async (ev) => {
+                    ev.stopPropagation();
+                    const { insertDocument } = await import('../insert.js');
+                    backdrop.remove();
+                    insertDocument(this.app, pdfPath.trim(), { storageMode: 'linked' });
+                  }
+                }, t('Open as Linked PDF')) : null,
+                h('span', { style: 'font-size:11px;padding:2px 7px;border-radius:999px;background:#1d4ed8;color:#ffffff;' }, item.sourceApp || 'rag')
+              )
             ),
             item.snippet ? h('div', { style: 'font-size:12px;color:var(--text-2);line-height:1.45;' }, String(item.snippet).slice(0, 220)) : null
           );

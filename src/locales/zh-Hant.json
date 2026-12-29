@@ -2602,5 +2602,20 @@
   "EE STEM Lab": "EE STEM Lab",
   "Open DeepTutor (:3782)": "開啟 DeepTutor (:3782)",
   "DeepTutor": "DeepTutor",
-  "Scratch Notes": "草稿筆記"
+  "Scratch Notes": "草稿筆記",
+  "Append a quick note or task directly to active Obsidian note…": "直接向目前 Obsidian 筆記附加快速筆記或任務…",
+  "Obsidian Agent Manager (:27125) is offline. Start Obsidian to view or edit live.": "Obsidian Agent Manager (:27125) 離線。請啟動 Obsidian 以即時檢視或編輯。",
+  "No active note open in Obsidian": "Obsidian 中沒有開啟的活動筆記",
+  "(Empty note)": "（空白筆記）",
+  "Connected live to Obsidian (:27125)": "已即時連線至 Obsidian (:27125)",
+  "Appended live to Obsidian": "已即時附加至 Obsidian",
+  "Could not append to Obsidian": "無法附加至 Obsidian",
+  "Append Live": "即時附加",
+  "Live Obsidian (Zettelkasten)": "即時 Obsidian (Zettelkasten)",
+  "Refresh": "重新整理",
+  "Live EE STEM Lab (:8795)": "即時 EE STEM Lab (:8795)",
+  "Interactive simulations & 3D cutaways served live from EE STEM Lab (:8795).": "來自 EE STEM Lab (:8795) 的即時互動模擬與 3D 剖面檢視。",
+  "Open Live Obsidian Drawer (:27125)": "開啟即時 Obsidian 側欄 (:27125)",
+  "Open Live EE STEM Lab Drawer (:8795)": "開啟即時 EE STEM Lab 側欄 (:8795)",
+  "Open as Linked PDF": "作為連結 PDF 開啟"
 }

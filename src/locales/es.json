@@ -2602,5 +2602,20 @@
   "EE STEM Lab": "EE STEM Lab",
   "Open DeepTutor (:3782)": "Abrir DeepTutor (:3782)",
   "DeepTutor": "DeepTutor",
-  "Scratch Notes": "Notas borrador"
+  "Scratch Notes": "Notas borrador",
+  "Append a quick note or task directly to active Obsidian note…": "Añadir una nota rápida o tarea directamente a la nota activa de Obsidian…",
+  "Obsidian Agent Manager (:27125) is offline. Start Obsidian to view or edit live.": "Obsidian Agent Manager (:27125) está desconectado. Inicia Obsidian para ver o editar en vivo.",
+  "No active note open in Obsidian": "No hay ninguna nota activa abierta en Obsidian",
+  "(Empty note)": "(Nota vacía)",
+  "Connected live to Obsidian (:27125)": "Conectado en vivo a Obsidian (:27125)",
+  "Appended live to Obsidian": "Añadido en vivo a Obsidian",
+  "Could not append to Obsidian": "No se pudo añadir a Obsidian",
+  "Append Live": "Añadir en vivo",
+  "Live Obsidian (Zettelkasten)": "Obsidian en vivo (Zettelkasten)",
+  "Refresh": "Actualizar",
+  "Live EE STEM Lab (:8795)": "EE STEM Lab en vivo (:8795)",
+  "Interactive simulations & 3D cutaways served live from EE STEM Lab (:8795).": "Simulaciones interactivas y cortes 3D en vivo desde EE STEM Lab (:8795).",
+  "Open Live Obsidian Drawer (:27125)": "Abrir panel de Obsidian en vivo (:27125)",
+  "Open Live EE STEM Lab Drawer (:8795)": "Abrir panel de EE STEM Lab en vivo (:8795)",
+  "Open as Linked PDF": "Abrir como PDF enlazado"
 }

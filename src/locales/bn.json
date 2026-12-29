@@ -2602,5 +2602,20 @@
   "EE STEM Lab": "EE STEM Lab",
   "Open DeepTutor (:3782)": "DeepTutor (:3782) খুলুন",
   "DeepTutor": "DeepTutor",
-  "Scratch Notes": "খসড়া নোট"
+  "Scratch Notes": "খসড়া নোট",
+  "Append a quick note or task directly to active Obsidian note…": "সক্রিয় Obsidian নোটে সরাসরি একটি দ্রুত নোট বা কাজ যোগ করুন…",
+  "Obsidian Agent Manager (:27125) is offline. Start Obsidian to view or edit live.": "Obsidian Agent Manager (:27125) অফলাইন। লাইভ দেখতে বা সম্পাদনা করতে Obsidian চালু করুন।",
+  "No active note open in Obsidian": "Obsidian-এ কোনো সক্রিয় নোট খোলা নেই",
+  "(Empty note)": "(খালি নোট)",
+  "Connected live to Obsidian (:27125)": "Obsidian (:27125)-এর সাথে লাইভ সংযুক্ত",
+  "Appended live to Obsidian": "Obsidian-এ সরাসরি যোগ করা হয়েছে",
+  "Could not append to Obsidian": "Obsidian-এ যোগ করা যায়নি",
+  "Append Live": "লাইভ যোগ করুন",
+  "Live Obsidian (Zettelkasten)": "লাইভ Obsidian (Zettelkasten)",
+  "Refresh": "রিফ্রেশ",
+  "Live EE STEM Lab (:8795)": "লাইভ EE STEM Lab (:8795)",
+  "Interactive simulations & 3D cutaways served live from EE STEM Lab (:8795).": "EE STEM Lab (:8795) থেকে সরাসরি ইন্টারেক্টিভ সিমুলেশন ও 3D কাটওয়ে।",
+  "Open Live Obsidian Drawer (:27125)": "লাইভ Obsidian ড্রয়ার খুলুন (:27125)",
+  "Open Live EE STEM Lab Drawer (:8795)": "লাইভ EE STEM Lab ড্রয়ার খুলুন (:8795)",
+  "Open as Linked PDF": "লিঙ্ক করা PDF হিসেবে খুলুন"
 }

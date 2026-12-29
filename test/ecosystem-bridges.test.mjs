@@ -979,3 +979,48 @@ test('Library manager precedence: newer bundled libraries.json beats stale Share
   }
 });
 
+test('Live Obsidian proxy bridge: getObsidianLiveContext & appendObsidianLiveNote enforce loopback and Bearer auth', async () => {
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : null;
+      seen.push({ method: req.method, url: req.url, auth: req.headers.authorization, body });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      if (req.url === '/context') {
+        res.end(JSON.stringify({ activeFile: 'Notes/MOSFET.md', content: '# MOSFET\n- [ ] Derive gm' }));
+      } else if (req.url === '/note/append') {
+        res.end(JSON.stringify({ ok: true }));
+      } else {
+        res.end(JSON.stringify({ ok: false }));
+      }
+    });
+  });
+
+  try {
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const apiUrl = `http://127.0.0.1:${server.address().port}`;
+
+    const ctxRes = await triarchyBridge.getObsidianLiveContext({ apiUrl, token: 'obs-tok-1' });
+    assert.equal(ctxRes.ok, true);
+    assert.equal(ctxRes.path, 'Notes/MOSFET.md');
+    assert.match(ctxRes.content, /Derive gm/);
+
+    const appRes = await triarchyBridge.appendObsidianLiveNote(
+      { path: 'Notes/MOSFET.md', content: '- [ ] Check channel-length modulation' },
+      { apiUrl, token: 'obs-tok-1' }
+    );
+    assert.equal(appRes.ok, true);
+    assert.equal(seen[0].auth, 'Bearer obs-tok-1');
+    assert.equal(seen[1].url, '/note/append');
+    assert.match(seen[1].body.content, /channel-length modulation/);
+
+    // Reject non-loopback host
+    const blocked = await triarchyBridge.getObsidianLiveContext({ apiUrl: 'http://evil.example.com:27125', token: 'obs-tok-1' });
+    assert.equal(blocked.ok, false);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+

@@ -1904,6 +1904,8 @@ function ipc() {
   handleIpc('media:findSiblingSubtitle', async (_event, filePath) => mediaBridge.findSiblingSubtitle(filePath));
   handleIpc('media:remuxToMp4', async (_event, filePath) => mediaBridge.remuxToMp4(filePath));
   handleIpc('obsidian:syncFile', async (_event, payload) => triarchyBridge.syncToObsidianVault(payload || {}));
+  handleIpc('obsidian:getContext', async () => triarchyBridge.getObsidianLiveContext());
+  handleIpc('obsidian:appendNote', async (_event, payload) => triarchyBridge.appendObsidianLiveNote(payload || {}));
   handleIpc('diagram:openInMermaidManager', async (event, payload) => {
     return mermaidBridge.openInMermaidManager({
       id: payload?.id,

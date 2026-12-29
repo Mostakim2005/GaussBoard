@@ -2602,5 +2602,20 @@
   "EE STEM Lab": "EE STEM Lab",
   "Open DeepTutor (:3782)": "فتح DeepTutor (:3782)",
   "DeepTutor": "DeepTutor",
-  "Scratch Notes": "ملاحظات مسودة"
+  "Scratch Notes": "ملاحظات مسودة",
+  "Append a quick note or task directly to active Obsidian note…": "أضف ملاحظة أو مهمة سريعة مباشرة إلى ملاحظة Obsidian النشطة…",
+  "Obsidian Agent Manager (:27125) is offline. Start Obsidian to view or edit live.": "Obsidian Agent Manager (:27125) غير متصل. شغّل Obsidian للعرض أو التعديل المباشر.",
+  "No active note open in Obsidian": "لا توجد ملاحظة نشطة مفتوحة في Obsidian",
+  "(Empty note)": "(ملاحظة فارغة)",
+  "Connected live to Obsidian (:27125)": "متصل مباشرة بـ Obsidian (:27125)",
+  "Appended live to Obsidian": "تمت الإضافة مباشرة إلى Obsidian",
+  "Could not append to Obsidian": "تعذرت الإضافة إلى Obsidian",
+  "Append Live": "إضافة مباشرة",
+  "Live Obsidian (Zettelkasten)": "Obsidian المباشر (Zettelkasten)",
+  "Refresh": "تحديث",
+  "Live EE STEM Lab (:8795)": "EE STEM Lab المباشر (:8795)",
+  "Interactive simulations & 3D cutaways served live from EE STEM Lab (:8795).": "محاكاة تفاعلية ومقاطع ثلاثية الأبعاد مباشرة من EE STEM Lab (:8795).",
+  "Open Live Obsidian Drawer (:27125)": "فتح درج Obsidian المباشر (:27125)",
+  "Open Live EE STEM Lab Drawer (:8795)": "فتح درج EE STEM Lab المباشر (:8795)",
+  "Open as Linked PDF": "فتح كـ PDF مرتبط"
 }

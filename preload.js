@@ -329,6 +329,8 @@ contextBridge.exposeInMainWorld('board', {
   findSiblingSubtitle: (filePath) => ipcRenderer.invoke('media:findSiblingSubtitle', filePath),
   remuxToMp4: (filePath) => ipcRenderer.invoke('media:remuxToMp4', filePath),
   syncToObsidian: (payload) => ipcRenderer.invoke('obsidian:syncFile', payload),
+  getObsidianContext: () => ipcRenderer.invoke('obsidian:getContext'),
+  appendObsidianNote: (payload) => ipcRenderer.invoke('obsidian:appendNote', payload),
   getEcosystemServices: () => ipcRenderer.invoke('ecosystem:services'),
   getSpiceStatus: () => ipcRenderer.invoke('spice:status'),
   launchTinaTi: (payload) => ipcRenderer.invoke('spice:launchTina', payload),

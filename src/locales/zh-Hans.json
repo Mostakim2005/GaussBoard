@@ -2602,5 +2602,20 @@
   "EE STEM Lab": "EE STEM Lab",
   "Open DeepTutor (:3782)": "打开 DeepTutor (:3782)",
   "DeepTutor": "DeepTutor",
-  "Scratch Notes": "草稿笔记"
+  "Scratch Notes": "草稿笔记",
+  "Append a quick note or task directly to active Obsidian note…": "直接向当前 Obsidian 笔记追加快速笔记或任务…",
+  "Obsidian Agent Manager (:27125) is offline. Start Obsidian to view or edit live.": "Obsidian Agent Manager (:27125) 离线。请启动 Obsidian 以实时查看或编辑。",
+  "No active note open in Obsidian": "Obsidian 中没有打开的活动笔记",
+  "(Empty note)": "（空白笔记）",
+  "Connected live to Obsidian (:27125)": "已实时连接到 Obsidian (:27125)",
+  "Appended live to Obsidian": "已实时追加到 Obsidian",
+  "Could not append to Obsidian": "无法追加到 Obsidian",
+  "Append Live": "实时追加",
+  "Live Obsidian (Zettelkasten)": "实时 Obsidian (Zettelkasten)",
+  "Refresh": "刷新",
+  "Live EE STEM Lab (:8795)": "实时 EE STEM Lab (:8795)",
+  "Interactive simulations & 3D cutaways served live from EE STEM Lab (:8795).": "来自 EE STEM Lab (:8795) 的实时交互式仿真与 3D 剖面视图。",
+  "Open Live Obsidian Drawer (:27125)": "打开实时 Obsidian 侧栏 (:27125)",
+  "Open Live EE STEM Lab Drawer (:8795)": "打开实时 EE STEM Lab 侧栏 (:8795)",
+  "Open as Linked PDF": "作为链接 PDF 打开"
 }
